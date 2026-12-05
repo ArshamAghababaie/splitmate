@@ -4,7 +4,8 @@ import Link from "next/link";
 import GoogleSignInButton from "./GoogleSignInButton";
 
 type InviteData = {
-  groupName: string;
+  /** null for a friend invite (not tied to a group) */
+  groupName: string | null;
   invitedByName: string;
   email: string;
 };
@@ -28,11 +29,13 @@ async function getInvitation(
   if (new Date(invitation.expires_at) < new Date()) return "expired";
 
   const [{ data: group }, { data: inviter }] = await Promise.all([
-    supabase
-      .from("groups")
-      .select("name")
-      .eq("id", invitation.group_id)
-      .single(),
+    invitation.group_id
+      ? supabase
+          .from("groups")
+          .select("name")
+          .eq("id", invitation.group_id)
+          .single()
+      : Promise.resolve({ data: null }),
     supabase
       .from("profiles")
       .select("full_name")
@@ -41,7 +44,7 @@ async function getInvitation(
   ]);
 
   return {
-    groupName: group?.name ?? "a group",
+    groupName: invitation.group_id ? (group?.name ?? "a group") : null,
     invitedByName: inviter?.full_name ?? "Someone",
     email: invitation.email,
   };
@@ -124,10 +127,16 @@ export default async function InvitePage({
           </h1>
           <p className="mt-3 text-sm text-ink/80">
             <span className="font-semibold">{result.invitedByName}</span> has
-            added you to{" "}
-            <span className="font-semibold">
-              &ldquo;{result.groupName}&rdquo;
-            </span>
+            {result.groupName ? (
+              <>
+                {" "}added you to{" "}
+                <span className="font-semibold">
+                  &ldquo;{result.groupName}&rdquo;
+                </span>
+              </>
+            ) : (
+              <> added you as a friend on SplitMate</>
+            )}
           </p>
           <p className="mt-1 text-sm text-ink/70">
             Sign in to see your shared expenses and balance.

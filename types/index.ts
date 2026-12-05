@@ -69,8 +69,12 @@ export type GroupMemberWithStatus = {
 };
 
 export type FriendProfile = {
+  /** Profile id, or the pending_members id when `is_pending` is true. */
   id: string;
+  /** For pending friends this is their email (they have no name yet). */
   full_name: string;
   email: string;
   avatar_color: string | null;
+  /** Invited by email but has not signed up yet. */
+  is_pending?: boolean;
 };

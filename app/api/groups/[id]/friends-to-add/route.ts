@@ -36,7 +36,15 @@ export async function GET(
 
     const friendIds = (friendshipRows ?? []).map((r) => r.friend_id);
 
-    if (friendIds.length === 0) {
+    const { data: pendingFriendRows } = await supabase
+      .from("pending_friendships")
+      .select("pending_members (id, email)")
+      .eq("user_id", user.id);
+    const pendingFriends = (pendingFriendRows ?? [])
+      .map((r) => r.pending_members as unknown as { id: string; email: string } | null)
+      .filter((p): p is { id: string; email: string } => p !== null);
+
+    if (friendIds.length === 0 && pendingFriends.length === 0) {
       return NextResponse.json({ friends: [] });
     }
 
@@ -74,7 +82,18 @@ export async function GET(
       }))
       .sort((a, b) => a.full_name.localeCompare(b.full_name));
 
-    return NextResponse.json({ friends });
+    const pending: FriendProfile[] = pendingFriends
+      .filter((p) => !pendingEmails.has(p.email))
+      .map((p) => ({
+        id: p.id,
+        full_name: p.email,
+        email: p.email,
+        avatar_color: null,
+        is_pending: true,
+      }))
+      .sort((a, b) => a.email.localeCompare(b.email));
+
+    return NextResponse.json({ friends: [...friends, ...pending] });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to fetch friends to add";

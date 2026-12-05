@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Avatar } from "@/components/ui/Avatar";
+import { GhostAvatar } from "@/components/ui/GhostAvatar";
 import { AmountDisplay } from "@/components/ui/AmountDisplay";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonCard } from "@/components/ui/SkeletonCard";
@@ -340,19 +341,24 @@ export default function GroupsPage() {
                   <div className="flex flex-col gap-2 max-h-64 overflow-y-auto px-1 py-1">
                     {friendsAvailable.map((f) => (
                       <Card key={f.id} className="flex items-center gap-3">
-                        <Avatar
-                          userId={f.id}
-                          name={f.full_name}
-                          color={f.avatar_color}
-                        />
+                        {f.is_pending ? (
+                          <GhostAvatar />
+                        ) : (
+                          <Avatar userId={f.id} name={f.full_name} color={f.avatar_color} />
+                        )}
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium truncate">
                             {f.full_name}
                           </p>
-                          <p className="text-xs text-ink-muted truncate">
-                            {f.email}
-                          </p>
+                          {!f.is_pending && (
+                            <p className="text-xs text-ink-muted truncate">{f.email}</p>
+                          )}
                         </div>
+                        {f.is_pending && (
+                          <span className="shrink-0 text-xs font-semibold text-ink/50 bg-ink/8 px-2 py-0.5 rounded border border-ink/20">
+                            Pending
+                          </span>
+                        )}
                         <Button
                           type="button"
                           variant="secondary"

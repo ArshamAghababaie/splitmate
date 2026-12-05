@@ -31,11 +31,13 @@ export async function GET(
     }
 
     const [{ data: group }, { data: inviter }] = await Promise.all([
-      supabase
-        .from("groups")
-        .select("name")
-        .eq("id", invitation.group_id)
-        .single(),
+      invitation.group_id
+        ? supabase
+            .from("groups")
+            .select("name")
+            .eq("id", invitation.group_id)
+            .single()
+        : Promise.resolve({ data: null }),
       supabase
         .from("profiles")
         .select("full_name")
@@ -44,7 +46,7 @@ export async function GET(
     ]);
 
     return NextResponse.json({
-      groupName: group?.name ?? "a group",
+      groupName: invitation.group_id ? (group?.name ?? "a group") : null,
       invitedByName: inviter?.full_name ?? "Someone",
       email: invitation.email,
     });

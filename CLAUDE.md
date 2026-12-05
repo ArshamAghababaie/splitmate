@@ -55,7 +55,11 @@ A mobile-first expense-splitting and simple debt-tracking web app for a small pr
 - `GET  /api/expenses/[id]` — single expense with splits, category, payer
 - `POST /api/settlements` — record a settlement (body: `{ groupId, fromUser, toUser, amountToman }`)
 - `GET  /api/categories` — list parent category groups, each with a nested `subcategories` array
-- `GET  /api/invitations/[token]` — public (no auth); returns `{ groupName, invitedByName, email }` or 404/410
+- `GET  /api/invitations/[token]` — public (no auth); returns `{ groupName, invitedByName, email }` or 404/410 (`groupName` is null for a friend invite)
+- `GET  /api/friends` — registered friends, then pending friends (`is_pending: true`, `id` = pending_members id)
+- `POST /api/friends` — body `{ email }`; unknown email → pending friend + `{ inviteUrl, inviteText }`
+- `DELETE /api/friends/[id]` — profile id or pending_members id
+- `POST /api/friends/[id]/invite` — fresh/reused invite text for a pending friend
 
 ## Business Logic
 
@@ -133,6 +137,10 @@ A trigger on `auth.users` INSERT (`handle_new_user`) auto-creates the `profiles`
 Invite URL pattern: `/invite/[token]` — public page, no auth required. **No email is sent**; the inviter copies and shares the text manually.
 
 The `/invite/[token]` page renders a server component that fetches invitation details directly via the Supabase server client. It shows a "Continue with Google" button that starts the standard OAuth flow.
+
+## Pending Friends
+
+Migration `supabase/migrations/007_pending_friends.sql`. `pending_friendships (user_id, pending_member_id)` reuses `pending_members`, so one pending email can be both someone's pending friend and a pending group member. Friend invitations are `invitations` rows with `group_id = null`. `handle_new_user` turns pending friendships into `friendships` on sign-up. `pending_member_is_linked()` counts both group links and pending friendships, so a pending member is only deletable once nothing references it.
 
 ## Environment Variables
 
