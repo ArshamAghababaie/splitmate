@@ -73,6 +73,14 @@ export async function GET(
       ? calculateSimplifiedGroupDebts(expenseData, settlementData)
       : calculatePairwiseGroupDebts(expenseData, settlementData);
 
+    // Pairs with any settlement record between them, used to show a history
+    // indicator on the debt card regardless of the current net direction.
+    const settledPairs = new Set<string>();
+    for (const s of settlementData) {
+      const [a, b] = [s.fromUser, s.toUser].sort();
+      settledPairs.add(`${a}|${b}`);
+    }
+
     // Collect all member IDs to enrich
     const memberIds = new Set<string>();
     for (const b of balances) memberIds.add(b.memberId);
@@ -121,12 +129,14 @@ export async function GET(
       const fromPending = pendingMap.get(d.fromMemberId);
       const toProfile = profileMap.get(d.toMemberId);
       const toPending = pendingMap.get(d.toMemberId);
+      const [pairA, pairB] = [d.fromMemberId, d.toMemberId].sort();
       return {
         ...d,
         fromIsPending: !!fromPending,
         fromEmail: fromPending?.email,
         toIsPending: !!toPending,
         toEmail: toPending?.email,
+        hasHistory: settledPairs.has(`${pairA}|${pairB}`),
         // Legacy fields retained for frontend compatibility (Part B will clean these up)
         fromUser: d.fromMemberId,
         toUser: d.toMemberId,

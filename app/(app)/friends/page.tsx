@@ -121,6 +121,7 @@ export default function FriendsPage() {
   return (
     <div className="flex flex-col">
       <PageHeader
+        icon={<Users size={18} />}
         title="Friends"
         action={
           <button

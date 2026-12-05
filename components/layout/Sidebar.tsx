@@ -1,6 +1,6 @@
 "use client";
 
-import { Home, Users, Scale, ChevronRight } from "lucide-react";
+import { Home, Users, Wallet, ChevronRight, UserStar } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Avatar } from "@/components/ui/Avatar";
@@ -14,9 +14,9 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: Home },
-  { href: "/friends", label: "Friends", icon: Users },
+  { href: "/friends", label: "Friends", icon: UserStar },
   { href: "/groups", label: "Groups", icon: Users },
-  { href: "/balances", label: "Balances", icon: Scale },
+  { href: "/balances", label: "Balances", icon: Wallet },
 ];
 
 type SidebarProps = {

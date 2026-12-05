@@ -32,9 +32,16 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { AddExpenseDrawer } from "../../dashboard/add-expense-drawer";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
+import { SettleDrawer, type SettleDrawerDebt } from "@/components/shared/SettleDrawer";
+import { DebtHistoryClock } from "@/components/shared/DebtHistory";
+import {
+  SettlementFilterPills,
+  type SettlementFilter,
+} from "@/components/shared/SettlementFilterPills";
 import { getCategoryIcon } from "@/lib/category-icons";
 import { hapticSuccess, hapticError } from "@/lib/haptics";
 import { formatAmount, formatDate, relativeDate } from "@/lib/format";
+import { getAvatarColor } from "@/lib/avatar-colors";
 import { createClient } from "@/lib/supabase/client";
 import { fetchJSON } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
@@ -85,6 +92,7 @@ type DebtItem = {
   fromEmail?: string;
   toIsPending: boolean;
   toEmail?: string;
+  hasHistory?: boolean;
   fromUserProfile: { full_name: string; avatar_color: string | null } | null;
   toUserProfile: { full_name: string; avatar_color: string | null } | null;
 };
@@ -94,7 +102,10 @@ type PendingInviteResult = {
   inviteText: string;
 };
 
-const BALANCE_MODE_OPTIONS: { value: "detailed" | "simplified"; label: string }[] = [
+const BALANCE_MODE_OPTIONS: {
+  value: "detailed" | "simplified";
+  label: string;
+}[] = [
   { value: "detailed", label: "Detailed" },
   { value: "simplified", label: "Simplified" },
 ];
@@ -118,13 +129,14 @@ export default function GroupDetailPage() {
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [settleDebt, setSettleDebt] = useState<DebtItem | null>(null);
-  const [settling, setSettling] = useState(false);
   const [settledKeys, setSettledKeys] = useState<Set<string>>(new Set());
   const [userId, setUserId] = useState("");
   const [balanceMode, setBalanceMode] = useState<"detailed" | "simplified">(
     "detailed",
   );
   const [balancesLoading, setBalancesLoading] = useState(false);
+  const [settlementFilter, setSettlementFilter] =
+    useState<SettlementFilter>("all");
 
   // Action menu state
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
@@ -233,6 +245,10 @@ export default function GroupDetailPage() {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    setSettlementFilter("all");
+  }, [id]);
 
   const handleBalanceModeChange = (mode: "detailed" | "simplified") => {
     setBalanceMode(mode);
@@ -470,35 +486,26 @@ export default function GroupDetailPage() {
   };
 
   // Settle
-  const handleSettle = async () => {
+  const handleDebtSettled = (amountToman: number) => {
     if (!settleDebt) return;
-    setSettling(true);
-    try {
-      const res = await fetch("/api/settlements", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          groupId: id,
-          fromUser: settleDebt.fromUser,
-          toUser: settleDebt.toUser,
-          amountToman: settleDebt.amountToman,
-        }),
-      });
-      if (res.ok) {
-        hapticSuccess();
-        const key = `${settleDebt.fromUser}-${settleDebt.toUser}`;
-        setSettledKeys((prev) => new Set(prev).add(key));
-        setSettleDebt(null);
-        toast.success("Settlement recorded");
-        setTimeout(() => loadData(), 1500);
-      } else {
-        hapticError();
-        toast.error("Failed to record settlement");
-      }
-    } finally {
-      setSettling(false);
+    if (amountToman >= settleDebt.amountToman) {
+      const key = `${settleDebt.fromUser}-${settleDebt.toUser}`;
+      setSettledKeys((prev) => new Set(prev).add(key));
     }
+    loadData();
   };
+
+  const debtToSettleDrawerDebt = (d: DebtItem): SettleDrawerDebt => ({
+    fromUser: d.fromUser,
+    toUser: d.toUser,
+    fromName: d.fromIsPending
+      ? (d.fromEmail ?? "?")
+      : (d.fromUserProfile?.full_name ?? "?"),
+    toName: d.toIsPending
+      ? (d.toEmail ?? "?")
+      : (d.toUserProfile?.full_name ?? "?"),
+    amountToman: d.amountToman,
+  });
 
   // Delete group
   const handleDeleteGroup = async () => {
@@ -599,6 +606,12 @@ export default function GroupDetailPage() {
     memberMap.set(m.id, m);
   }
 
+  const filteredDebts = debts.filter((d) => {
+    if (settlementFilter === "you-owe") return d.fromUser === userId;
+    if (settlementFilter === "owed-to-you") return d.toUser === userId;
+    return true;
+  });
+
   const editDataMemo = useMemo(
     () =>
       editExpense
@@ -632,12 +645,14 @@ export default function GroupDetailPage() {
   return (
     <PullToRefresh onRefresh={handleRefresh}>
       <PageHeader
+        icon={<Users size={18} />}
         title={group?.name ?? "..."}
         showBack
+        accentColor={getAvatarColor(id)}
         action={
           <button
             onClick={() => setActionMenuOpen(true)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-ink hover:bg-surface-alt transition-colors duration-150"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-ink bg-surface hover:bg-surface-alt transition-colors duration-150"
           >
             <MoreHorizontal size={16} />
           </button>
@@ -745,7 +760,7 @@ export default function GroupDetailPage() {
                                 color={exp.payer.avatarColor}
                               />
                             ))}
-                          <span>
+                          <span className="truncate max-w-[120px]">
                             {exp.payer?.isPending
                               ? exp.payer.email
                               : (exp.payer?.fullName ?? "?")}
@@ -770,64 +785,93 @@ export default function GroupDetailPage() {
                     </button>
 
                     {/* Expanded detail view */}
-                    {isExpanded && (
-                      <div className="mt-3 border-t border-ink/10 pt-3 space-y-3">
-                        {/* Payer + Category + Date */}
-                        <div className="flex items-center gap-3 text-xs">
-                          {exp.payer && (
-                            <div className="flex items-center gap-1.5">
-                              {exp.payer.isPending ? (
-                                <GhostAvatar size="sm" />
-                              ) : (
-                                <Avatar
-                                  userId={exp.payer.id}
-                                  name={exp.payer.fullName ?? "?"}
-                                  size="sm"
-                                  color={exp.payer.avatarColor}
-                                />
-                              )}
-                              <span className="font-semibold">
-                                {exp.payer.isPending
-                                  ? exp.payer.email
-                                  : exp.payer.fullName}
-                              </span>
-                              {exp.payer.isPending && (
-                                <span className="text-ink-muted">
-                                  (pending)
+                    <div
+                      className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
+                        isExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                      }`}
+                    >
+                      <div className="overflow-hidden">
+                        <div className="mt-3 border-t border-ink/10 pt-3 space-y-3">
+                          {/* Payer + Category + Date */}
+                          <div className="flex items-center gap-3 text-xs">
+                            {exp.payer && (
+                              <div className="flex items-center gap-1.5">
+                                {exp.payer.isPending ? (
+                                  <GhostAvatar size="sm" />
+                                ) : (
+                                  <Avatar
+                                    userId={exp.payer.id}
+                                    name={exp.payer.fullName ?? "?"}
+                                    size="sm"
+                                    color={exp.payer.avatarColor}
+                                  />
+                                )}
+                                <span className="font-semibold truncate max-w-[160px]">
+                                  {exp.payer.isPending
+                                    ? exp.payer.email
+                                    : exp.payer.fullName}
                                 </span>
-                              )}
-                              <span className="text-ink-muted">paid</span>
-                            </div>
-                          )}
-                          <span className="text-ink-muted">&middot;</span>
-                          <span className="text-ink-muted">
-                            {exp.categories?.name}
-                          </span>
-                          <span className="text-ink-muted">&middot;</span>
-                          <span className="text-ink-muted">
-                            {formatDate(exp.expense_date)}
-                          </span>
-                        </div>
+                                {exp.payer.isPending && (
+                                  <span className="text-ink-muted">
+                                    (pending)
+                                  </span>
+                                )}
+                                <span className="text-ink-muted">paid</span>
+                              </div>
+                            )}
+                            <span className="text-ink-muted">&middot;</span>
+                            <span className="text-ink-muted">
+                              {exp.categories?.name}
+                            </span>
+                            <span className="text-ink-muted">&middot;</span>
+                            <span className="text-ink-muted">
+                              {formatDate(exp.expense_date)}
+                            </span>
+                          </div>
 
-                        {/* Split breakdown */}
-                        {exp.expense_splits.length > 0 && (
-                          <div className="space-y-1.5">
-                            <p className="text-xs font-semibold text-ink-muted">
-                              Split details
-                            </p>
-                            {exp.expense_splits.map((split, idx) => {
-                              if (split.isPending) {
+                          {/* Split breakdown */}
+                          {exp.expense_splits.length > 0 && (
+                            <div className="space-y-1.5">
+                              <p className="text-xs font-semibold text-ink-muted">
+                                Split details
+                              </p>
+                              {exp.expense_splits.map((split, idx) => {
+                                if (split.isPending) {
+                                  return (
+                                    <div
+                                      key={
+                                        split.pendingMemberId ??
+                                        `pending-${idx}`
+                                      }
+                                      className="flex items-center justify-between text-xs"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <GhostAvatar size="sm" />
+                                        <span className="text-ink-muted truncate max-w-[140px]">
+                                          {split.email ?? "Pending member"}
+                                        </span>
+                                      </div>
+                                      <span className="font-display font-semibold">
+                                        {formatAmount(split.amountOwed)} Toman
+                                      </span>
+                                    </div>
+                                  );
+                                }
+                                const member = memberMap.get(split.userId!);
                                 return (
                                   <div
-                                    key={
-                                      split.pendingMemberId ?? `pending-${idx}`
-                                    }
+                                    key={split.userId}
                                     className="flex items-center justify-between text-xs"
                                   >
-                                    <div className="flex items-center gap-2">
-                                      <GhostAvatar size="sm" />
-                                      <span className="text-ink-muted">
-                                        {split.email ?? "Pending member"}
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <Avatar
+                                        userId={split.userId!}
+                                        name={member?.fullName ?? "?"}
+                                        size="sm"
+                                        color={member?.avatarColor}
+                                      />
+                                      <span className="truncate max-w-[140px]">
+                                        {member?.fullName ?? "Unknown"}
                                       </span>
                                     </div>
                                     <span className="font-display font-semibold">
@@ -835,58 +879,38 @@ export default function GroupDetailPage() {
                                     </span>
                                   </div>
                                 );
-                              }
-                              const member = memberMap.get(split.userId!);
-                              return (
-                                <div
-                                  key={split.userId}
-                                  className="flex items-center justify-between text-xs"
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <Avatar
-                                      userId={split.userId!}
-                                      name={member?.fullName ?? "?"}
-                                      size="sm"
-                                      color={member?.avatarColor}
-                                    />
-                                    <span>{member?.fullName ?? "Unknown"}</span>
-                                  </div>
-                                  <span className="font-display font-semibold">
-                                    {formatAmount(split.amountOwed)} Toman
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
+                              })}
+                            </div>
+                          )}
 
-                        {/* Creator actions */}
-                        {canModify && (
-                          <div className="flex items-center gap-2 pt-1">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditExpense(exp);
-                              }}
-                              className="flex items-center gap-1 rounded-lg border-2 border-ink bg-surface-alt px-3 py-1.5 text-xs font-semibold hover:bg-primary/20 transition-colors duration-150"
-                            >
-                              <Pencil size={12} />
-                              Edit
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDeleteExpenseTarget(exp.id);
-                              }}
-                              className="flex items-center gap-1 rounded-lg border-2 border-ink bg-negative/10 px-3 py-1.5 text-xs font-semibold text-negative hover:bg-negative/20 transition-colors duration-150"
-                            >
-                              <Trash2 size={12} />
-                              Delete
-                            </button>
-                          </div>
-                        )}
+                          {/* Creator actions */}
+                          {canModify && (
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditExpense(exp);
+                                }}
+                                className="flex items-center gap-1 rounded-lg border-2 border-ink bg-surface-alt px-3 py-1.5 text-xs font-semibold hover:bg-primary/20 transition-colors duration-150"
+                              >
+                                <Pencil size={12} />
+                                Edit
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteExpenseTarget(exp.id);
+                                }}
+                                className="flex items-center gap-1 rounded-lg border-2 border-ink bg-negative/10 px-3 py-1.5 text-xs font-semibold text-negative hover:bg-negative/20 transition-colors duration-150"
+                              >
+                                <Trash2 size={12} />
+                                Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    )}
+                    </div>
                   </Card>
                 </div>
               );
@@ -894,6 +918,10 @@ export default function GroupDetailPage() {
           )
         ) : tab === "balances" ? (
           <>
+            <SettlementFilterPills
+              value={settlementFilter}
+              onChange={setSettlementFilter}
+            />
             <div className="flex gap-1 rounded-lg border-2 border-ink bg-surface-alt p-1">
               {BALANCE_MODE_OPTIONS.map((opt) => (
                 <button
@@ -912,8 +940,8 @@ export default function GroupDetailPage() {
             </div>
             {balanceMode === "simplified" && (
               <p className="text-xs text-ink-muted px-1">
-                Shows the fewest transactions needed to settle up — a debt
-                here may combine balances with other members.
+                Shows the fewest transactions needed to settle up — a debt here
+                may combine balances with other members.
               </p>
             )}
             {debts.length === 0 ? (
@@ -923,92 +951,113 @@ export default function GroupDetailPage() {
                 subtext="No outstanding balances"
                 iconClassName="bg-positive/20"
               />
+            ) : filteredDebts.length === 0 ? (
+              <EmptyState
+                icon={CheckCircle}
+                message="Nothing here"
+                subtext="No balances match this filter"
+                iconClassName="bg-positive/20"
+              />
             ) : (
-              debts.map((d, i) => {
-              const key = `${d.fromUser}-${d.toUser}`;
-              const isSettled = settledKeys.has(key);
-              const hasPending = d.fromIsPending || d.toIsPending;
-              const canSettle =
-                !isSettled &&
-                !hasPending &&
-                (d.fromUser === userId || d.toUser === userId);
+              filteredDebts.map((d, i) => {
+                const key = `${d.fromUser}-${d.toUser}`;
+                const isSettled = settledKeys.has(key);
+                const hasPending = d.fromIsPending || d.toIsPending;
+                const canSettle =
+                  !isSettled &&
+                  !hasPending &&
+                  (d.fromUser === userId || d.toUser === userId);
 
-              const fromName = d.fromIsPending
-                ? (d.fromEmail ?? "Pending")
-                : (d.fromUserProfile?.full_name ?? "?");
-              const toName = d.toIsPending
-                ? (d.toEmail ?? "Pending")
-                : (d.toUserProfile?.full_name ?? "?");
+                const fromName = d.fromIsPending
+                  ? (d.fromEmail ?? "Pending")
+                  : (d.fromUserProfile?.full_name ?? "?");
+                const toName = d.toIsPending
+                  ? (d.toEmail ?? "Pending")
+                  : (d.toUserProfile?.full_name ?? "?");
 
-              return (
-                <div key={i} className="flex flex-col gap-1">
-                  <Card
-                    className={`flex items-center gap-3 transition-all duration-500 ${
-                      isSettled ? "opacity-40" : ""
-                    }`}
-                  >
-                    {d.fromIsPending ? (
-                      <GhostAvatar size="sm" />
-                    ) : (
-                      <Avatar
-                        userId={d.fromUser}
-                        name={fromName}
-                        size="sm"
-                        color={d.fromUserProfile?.avatar_color}
-                      />
-                    )}
-                    <div className="flex-1 min-w-0 text-sm">
-                      <span className="font-semibold">
-                        {d.fromUser === userId ? "You" : fromName}
-                      </span>
-                      <span className="text-ink-muted">
-                        {d.fromUser === userId ? " owe " : " owes "}
-                      </span>
-                      <span className="font-semibold">
-                        {d.toUser === userId ? "you" : toName}
-                      </span>
-                    </div>
-                    {isSettled ? (
-                      <div className="flex items-center gap-1 text-positive text-sm font-semibold">
-                        <CheckCircle size={16} />
-                        Settled!
-                      </div>
-                    ) : (
-                      <>
-                        <AmountDisplay
-                          amount={d.amountToman}
-                          showCurrency={false}
-                          className="text-sm transition-colors duration-700"
-                        />
-                        {canSettle && (
-                          <button
-                            onClick={() => setSettleDebt(d)}
-                            className="flex items-center gap-1 rounded-lg border-2 border-ink bg-positive/10 px-2 py-1 text-xs font-semibold text-positive hover:bg-positive/20 active:translate-x-1 active:translate-y-1 active:shadow-none transition-all duration-150"
-                          >
-                            <CheckCircle size={14} />
-                            Settle
-                          </button>
+                const otherUserId =
+                  d.fromUser === userId ? d.toUser : d.fromUser;
+                const otherName =
+                  d.fromUser === userId ? toName : fromName;
+
+                return (
+                  <div key={i} className="flex flex-col gap-1">
+                    <Card
+                      className={`transition-all duration-500 ${
+                        isSettled ? "opacity-40" : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        {d.fromIsPending ? (
+                          <GhostAvatar size="sm" />
+                        ) : (
+                          <Avatar
+                            userId={d.fromUser}
+                            name={fromName}
+                            size="sm"
+                            color={d.fromUserProfile?.avatar_color}
+                          />
                         )}
-                      </>
+                        <div className="flex-1 min-w-0 text-sm">
+                          <span className="font-semibold">
+                            {d.fromUser === userId ? "You" : fromName}
+                          </span>
+                          <span className="text-ink-muted">
+                            {d.fromUser === userId ? " owe " : " owes "}
+                          </span>
+                          <span className="font-semibold">
+                            {d.toUser === userId ? "you" : toName}
+                          </span>
+                        </div>
+                        {isSettled ? (
+                          <div className="flex items-center gap-1 text-positive text-sm font-semibold">
+                            <CheckCircle size={16} />
+                            Settled!
+                          </div>
+                        ) : (
+                          <>
+                            <AmountDisplay
+                              amount={d.amountToman}
+                              showCurrency={false}
+                              className="text-sm transition-colors duration-700"
+                            />
+                            {canSettle && (
+                              <button
+                                onClick={() => setSettleDebt(d)}
+                                className="flex items-center gap-1 rounded-lg border-2 border-ink bg-positive/10 px-2 py-1 text-xs font-semibold text-positive hover:bg-positive/20 active:translate-x-1 active:translate-y-1 active:shadow-none transition-all duration-150"
+                              >
+                                <CheckCircle size={14} />
+                                Settle
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                      {d.hasHistory && !hasPending && (
+                        <DebtHistoryClock
+                          currentUserId={userId}
+                          otherUserId={otherUserId}
+                          otherName={otherName}
+                        />
+                      )}
+                    </Card>
+                    {hasPending && (
+                      <p className="text-xs text-ink-muted px-1 pt-1">
+                        {d.fromIsPending ? d.fromEmail : d.toEmail}{" "}
+                        &nbsp;hasn&apos;t signed up yet. Their balance will
+                        update when they join.
+                      </p>
                     )}
-                  </Card>
-                  {hasPending && (
-                    <p className="text-xs text-ink-muted px-1 pt-1">
-                      {d.fromIsPending ? d.fromEmail : d.toEmail}{" "}
-                      &nbsp;hasn&apos;t signed up yet. Their balance will update
-                      when they join.
-                    </p>
-                  )}
-                </div>
-              );
-            })
-          )}
+                  </div>
+                );
+              })
+            )}
           </>
         ) : (
           /* Members tab */
           <>
             {isCreator && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-4.5 sm:gap-2">
                 <Button
                   variant="secondary"
                   onClick={() => setAddMemberOpen(true)}
@@ -1388,58 +1437,14 @@ export default function GroupDetailPage() {
       </Drawer>
 
       {/* Settle confirmation */}
-      <Drawer
+      <SettleDrawer
         open={!!settleDebt}
         onClose={() => setSettleDebt(null)}
-        title="Confirm Settlement"
-      >
-        {settleDebt && (
-          <div className="flex flex-col gap-4">
-            <Card className="text-center">
-              <p className="text-sm text-ink-muted">
-                {settleDebt.fromUser === userId
-                  ? "You"
-                  : settleDebt.fromIsPending
-                    ? (settleDebt.fromEmail ?? "?")
-                    : (settleDebt.fromUserProfile?.full_name ?? "?")}{" "}
-                {settleDebt.fromUser === userId ? "pay" : "pays"}{" "}
-                {settleDebt.toUser === userId
-                  ? "you"
-                  : settleDebt.toIsPending
-                    ? (settleDebt.toEmail ?? "?")
-                    : (settleDebt.toUserProfile?.full_name ?? "?")}
-              </p>
-              <AmountDisplay
-                amount={settleDebt.amountToman}
-                className="text-2xl mt-1"
-              />
-            </Card>
-            <Button
-              variant="primary"
-              fullWidth
-              onClick={handleSettle}
-              disabled={settling}
-              className="flex items-center justify-center gap-2"
-            >
-              {settling ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  Settling...
-                </>
-              ) : (
-                "Confirm Settlement"
-              )}
-            </Button>
-            <Button
-              variant="secondary"
-              fullWidth
-              onClick={() => setSettleDebt(null)}
-            >
-              Cancel
-            </Button>
-          </div>
-        )}
-      </Drawer>
+        debt={settleDebt ? debtToSettleDrawerDebt(settleDebt) : null}
+        currentUserId={userId}
+        groupId={id}
+        onSettled={handleDebtSettled}
+      />
 
       {/* Add member drawer */}
       <Drawer

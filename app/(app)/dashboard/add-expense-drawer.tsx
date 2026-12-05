@@ -10,11 +10,12 @@ import { Avatar } from "@/components/ui/Avatar";
 import { GhostAvatar } from "@/components/ui/GhostAvatar";
 import { Card } from "@/components/ui/Card";
 import { AmountDisplay } from "@/components/ui/AmountDisplay";
-import { CategoryPicker } from "@/components/shared/CategoryPicker";
+import { CategorySelector } from "@/components/shared/CategorySelector";
 import { SplitTypeSelector } from "@/components/shared/SplitTypeSelector";
+import { getCategoryIcon } from "@/lib/category-icons";
 import { formatAmount } from "@/lib/format";
+import type { CategoryGroup } from "@/types";
 
-type Category = { id: string; name: string; icon: string };
 type Group = { id: string; name: string };
 type Member = {
   id: string;
@@ -39,7 +40,11 @@ type EditData = {
   pendingPaidBy?: string | null;
   groupId: string;
   expenseDate: string;
-  splits: { userId: string | null; pendingMemberId?: string | null; amountOwed: number }[];
+  splits: {
+    userId: string | null;
+    pendingMemberId?: string | null;
+    amountOwed: number;
+  }[];
 };
 
 type AddExpenseDrawerProps = {
@@ -62,7 +67,8 @@ export function AddExpenseDrawer({
   editData,
 }: AddExpenseDrawerProps) {
   const [step, setStep] = useState(1);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
+  const [categorySelectorOpen, setCategorySelectorOpen] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [groupId, setGroupId] = useState(prefilledGroupId ?? "");
   const [categoryId, setCategoryId] = useState("");
@@ -92,7 +98,7 @@ export function AddExpenseDrawer({
         return r.json();
       })
       .then((data) => {
-        if (Array.isArray(data)) setCategories(data);
+        if (Array.isArray(data)) setCategoryGroups(data);
       })
       .catch(() => {});
   }, [open]);
@@ -153,12 +159,28 @@ export function AddExpenseDrawer({
   // Members who can appear in splits (all, including pending)
   const splitMembers = groupId
     ? members
-    : [{ id: userId, fullName: "You", email: "", avatarColor: null, isPending: false }];
+    : [
+        {
+          id: userId,
+          fullName: "You",
+          email: "",
+          avatarColor: null,
+          isPending: false,
+        },
+      ];
 
   // Members who can be payer (all members including pending)
   const payerMembers = groupId
     ? members
-    : [{ id: userId, fullName: "You", email: "", avatarColor: null, isPending: false }];
+    : [
+        {
+          id: userId,
+          fullName: "You",
+          email: "",
+          avatarColor: null,
+          isPending: false,
+        },
+      ];
 
   const computedSplits = (): SplitEntry[] => {
     if (splitMembers.length === 0) return [];
@@ -206,7 +228,12 @@ export function AddExpenseDrawer({
     return m.fullName ?? m.email;
   };
 
-  const selectedCategory = categories.find((c) => c.id === categoryId);
+  const selectedGroup = categoryGroups.find((g) =>
+    g.subcategories.some((c) => c.id === categoryId),
+  );
+  const selectedCategory = selectedGroup?.subcategories.find(
+    (c) => c.id === categoryId,
+  );
 
   const isEditing = !!editData;
 
@@ -324,12 +351,39 @@ export function AddExpenseDrawer({
               <label className="text-sm font-medium text-ink mb-1.5 block">
                 Category
               </label>
-              <CategoryPicker
-                categories={categories}
-                selected={categoryId}
-                onSelect={setCategoryId}
-              />
+              <button
+                type="button"
+                onClick={() => setCategorySelectorOpen(true)}
+                className="w-full flex items-center gap-3 rounded-lg border-2 border-ink bg-surface-alt px-3 py-2.5 text-left transition-all duration-150 hover:shadow-[2px_2px_0px_#0d0d0d]"
+              >
+                {selectedCategory ? (
+                  <>
+                    {(() => {
+                      const Icon = getCategoryIcon(selectedCategory.icon);
+                      return <Icon size={18} className="text-ink" />;
+                    })()}
+                    <span className="text-sm font-medium text-ink">
+                      {selectedGroup?.name} › {selectedCategory.name}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-sm text-ink-muted">
+                    Select category
+                  </span>
+                )}
+              </button>
             </div>
+
+            <CategorySelector
+              open={categorySelectorOpen}
+              onClose={() => setCategorySelectorOpen(false)}
+              groups={categoryGroups}
+              selectedId={categoryId}
+              onSelect={(leaf) => {
+                setCategoryId(leaf.id);
+                setCategorySelectorOpen(false);
+              }}
+            />
 
             <div>
               <label className="text-sm font-medium text-ink mb-1.5 block">
@@ -338,7 +392,15 @@ export function AddExpenseDrawer({
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {(payerMembers.length > 0
                   ? payerMembers
-                  : [{ id: userId, fullName: "You", email: "", avatarColor: null, isPending: false }]
+                  : [
+                      {
+                        id: userId,
+                        fullName: "You",
+                        email: "",
+                        avatarColor: null,
+                        isPending: false,
+                      },
+                    ]
                 ).map((m) => {
                   const isSelected = m.isPending
                     ? pendingPaidBy === m.id
@@ -379,7 +441,9 @@ export function AddExpenseDrawer({
                             : (m.fullName ?? m.email).split(" ")[0]}
                       </span>
                       {m.isPending && (
-                        <span className="text-[8px] text-ink-muted leading-none">(pending)</span>
+                        <span className="text-[8px] text-ink-muted leading-none">
+                          (pending)
+                        </span>
                       )}
                     </button>
                   );
@@ -394,7 +458,7 @@ export function AddExpenseDrawer({
               <select
                 value={groupId}
                 onChange={(e) => setGroupId(e.target.value)}
-                className="w-full rounded-lg border-2 border-ink bg-surface-alt px-3 py-2.5 text-sm text-ink focus:outline-none focus:border-ink focus:shadow-[2px_2px_0px_#FFD600] transition-all duration-150"
+                className="w-full rounded-lg border-2 border-ink bg-surface-alt px-3 py-2.5 text-sm text-ink focus:outline-none focus:border-ink focus:shadow-[2px_2px_0px_#0d0d0d] transition-all duration-150"
               >
                 <option value="">No group (personal)</option>
                 {groups.map((g) => (
@@ -449,9 +513,7 @@ export function AddExpenseDrawer({
               {splitMembers.map((m) => {
                 const splits = computedSplits();
                 const mySplit = splits.find((s) =>
-                  m.isPending
-                    ? s.pendingMemberId === m.id
-                    : s.userId === m.id,
+                  m.isPending ? s.pendingMemberId === m.id : s.userId === m.id,
                 );
                 return (
                   <div
@@ -497,7 +559,7 @@ export function AddExpenseDrawer({
                           const val = e.target.value.replace(/\D/g, "");
                           setCustomSplits((prev) => ({ ...prev, [m.id]: val }));
                         }}
-                        className="w-24 rounded-lg border-2 border-ink bg-surface-alt px-2 py-1 text-right font-display text-sm font-bold focus:outline-none focus:shadow-[2px_2px_0px_#FFD600]"
+                        className="w-24 rounded-lg border-2 border-ink bg-surface-alt px-2 py-1 text-right font-display text-sm font-bold focus:outline-none focus:shadow-[2px_2px_0px_#0d0d0d]"
                       />
                     )}
 
@@ -514,7 +576,7 @@ export function AddExpenseDrawer({
                               [m.id]: e.target.value,
                             }));
                           }}
-                          className="w-16 rounded-lg border-2 border-ink bg-surface-alt px-2 py-1 text-right font-display text-sm font-bold focus:outline-none focus:shadow-[2px_2px_0px_#FFD600]"
+                          className="w-16 rounded-lg border-2 border-ink bg-surface-alt px-2 py-1 text-right font-display text-sm font-bold focus:outline-none focus:shadow-[2px_2px_0px_#0d0d0d]"
                         />
                         <span className="text-xs text-ink-muted">%</span>
                       </div>
@@ -584,7 +646,9 @@ export function AddExpenseDrawer({
                 <div className="flex justify-between text-sm">
                   <span className="text-ink-muted">Category</span>
                   <span className="font-medium">
-                    {selectedCategory?.name ?? "—"}
+                    {selectedGroup && selectedCategory
+                      ? `${selectedGroup.name} › ${selectedCategory.name}`
+                      : "—"}
                   </span>
                 </div>
                 <div className="border-t border-ink/10" />

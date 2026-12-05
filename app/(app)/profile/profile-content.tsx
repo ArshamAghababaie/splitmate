@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut } from "lucide-react";
+import { LogOut, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -29,7 +29,7 @@ export function ProfileContent({
 
   return (
     <div className="flex flex-col">
-      <PageHeader title="Profile" />
+      <PageHeader icon={<User size={18} />} title="Profile" />
 
       <div className="flex flex-col items-center gap-4 p-6">
         <Avatar userId={userId} name={userName} size="lg" />
@@ -63,7 +63,7 @@ export function ProfileContent({
           Sign Out
         </Button>
 
-        <p className="mt-8 text-xs text-ink-muted">SplitMate v0.1.0</p>
+        <p className="mt-8 text-xs text-ink-muted">SplitMate v.0.2.0</p>
       </div>
     </div>
   );

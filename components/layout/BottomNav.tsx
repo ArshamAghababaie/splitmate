@@ -1,10 +1,11 @@
 "use client";
 
-import { Home, Users, Scale, User } from "lucide-react";
+import { Home, Users, Wallet, UserStar } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { hapticLight } from "@/lib/haptics";
 import type { LucideIcon } from "lucide-react";
+import { Avatar } from "../ui/Avatar";
 
 type NavItem = {
   href: string;
@@ -14,14 +15,20 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: Home },
-  { href: "/friends", label: "Friends", icon: Users },
+  { href: "/friends", label: "Friends", icon: UserStar },
   { href: "/groups", label: "Groups", icon: Users },
-  { href: "/balances", label: "Balances", icon: Scale },
-  { href: "/profile", label: "Profile", icon: User },
+  { href: "/balances", label: "Balances", icon: Wallet },
 ];
 
-export function BottomNav() {
+type BottomNavProps = {
+  userId: string;
+  userName: string;
+};
+
+export function BottomNav({ userId, userName }: BottomNavProps) {
   const pathname = usePathname();
+  const profileActive =
+    pathname === "/profile" || pathname.startsWith("/profile/");
 
   return (
     <nav
@@ -38,7 +45,7 @@ export function BottomNav() {
               key={item.href}
               href={item.href}
               onClick={() => hapticLight()}
-              className={`flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 px-3 py-1 transition-colors duration-150 ${
+              className={`flex min-h-15 min-w-11 flex-col items-center justify-center gap-0.5 px-5.5 py-1 transition-colors duration-150 ${
                 active
                   ? "bg-primary/30 border-b-2 border-primary text-ink"
                   : "text-ink-muted hover:text-ink"
@@ -49,6 +56,18 @@ export function BottomNav() {
             </Link>
           );
         })}
+        <Link
+          href="/profile"
+          onClick={() => hapticLight()}
+          className={`flex min-h-15 min-w-11 flex-col items-center justify-center px-5.5 pb-1 transition-colors duration-150 ${
+            profileActive
+              ? "bg-primary/30 border-b-2 border-primary text-ink"
+              : "text-ink-muted hover:text-ink"
+          }`}
+        >
+          <Avatar userId={userId} name={userName} size="sm" />
+          {/* <span className="text-[10px] font-medium">Profile</span> */}
+        </Link>
       </div>
     </nav>
   );

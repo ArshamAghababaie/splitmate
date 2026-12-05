@@ -187,6 +187,7 @@ export default function GroupsPage() {
   return (
     <div className="flex flex-col">
       <PageHeader
+        icon={<Users size={18} />}
         title="Groups"
         action={
           <button
@@ -291,7 +292,7 @@ export default function GroupsPage() {
             <label className="text-sm font-medium text-ink mb-1.5 block">
               Add members
             </label>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-3">
               <Button
                 type="button"
                 variant="secondary"

@@ -1,3 +1,13 @@
+export type Category = {
+  id: string;
+  name: string;
+  icon: string;
+};
+
+export type CategoryGroup = Category & {
+  subcategories: Category[];
+};
+
 export type Split = {
   userId: string | null;
   pendingMemberId: string | null;

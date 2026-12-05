@@ -25,9 +25,10 @@ A mobile-first expense-splitting and simple debt-tracking web app for a small pr
 
 ## Database Schema
 
-10 tables: `profiles`, `groups`, `group_members`, `categories`, `expenses`, `expense_splits`, `settlements`, `pending_members`, `group_pending_members`, `invitations`. Full schema in `supabase/schema.sql`; pending-member tables in `supabase/migrations/001_pending_members.sql`.
+10 tables: `profiles`, `groups`, `group_members`, `categories`, `expenses`, `expense_splits`, `settlements`, `pending_members`, `group_pending_members`, `invitations`. Full schema in `supabase/schema.sql`; pending-member tables in `supabase/migrations/001_pending_members.sql`; category hierarchy in `supabase/migrations/005_category_hierarchy.sql`.
 
 - All monetary amounts are integers (Iranian Toman, no decimals)
+- `categories` is two-level: parent group rows (`parent_id is null`) and leaf subcategory rows (`parent_id` set, self-referencing FK). `expenses.category_id` always points at a leaf row. Ordinary users may only insert leaf rows (RLS `parent_id is not null` check) — groups are curated reference data.
 - `expenses.group_id` is nullable — null means a quick loan between two people
 - RLS enabled on every table. Policies use a `SECURITY DEFINER` function `is_group_member(group_id, user_id)` to check group membership without infinite recursion on `group_members`
 - A trigger on `auth.users` auto-creates a `profiles` row on sign-up
@@ -52,7 +53,7 @@ A mobile-first expense-splitting and simple debt-tracking web app for a small pr
 - `POST /api/expenses` — create expense with splits atomically (body: `{ groupId, paidBy, categoryId, amountToman, description, expenseDate, splits }`)
 - `GET  /api/expenses/[id]` — single expense with splits, category, payer
 - `POST /api/settlements` — record a settlement (body: `{ groupId, fromUser, toUser, amountToman }`)
-- `GET  /api/categories` — list all categories
+- `GET  /api/categories` — list parent category groups, each with a nested `subcategories` array
 - `GET  /api/invitations/[token]` — public (no auth); returns `{ groupName, invitedByName, email }` or 404/410
 
 ## Business Logic

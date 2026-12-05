@@ -19,7 +19,7 @@ export default async function AppLayout({
     <div className="flex min-h-dvh flex-col pb-16 md:pb-0 md:pl-60">
       <Sidebar userId={user?.id ?? ""} userName={userName} />
       {children}
-      <BottomNav />
+      <BottomNav userId={user?.id ?? ""} userName={userName} />
     </div>
   );
 }
