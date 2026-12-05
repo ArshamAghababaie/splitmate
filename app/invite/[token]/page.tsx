@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { Receipt } from "lucide-react";
 import Link from "next/link";
 import GoogleSignInButton from "./GoogleSignInButton";
@@ -12,7 +12,9 @@ type InviteData = {
 async function getInvitation(
   token: string,
 ): Promise<InviteData | null | "expired"> {
-  const supabase = await createClient();
+  // Visitors here are signed out, so RLS would hide the invitation, group and
+  // inviter. Read them server-side with the service role, scoped to this token.
+  const supabase = createAdminClient();
 
   const { data: invitation, error } = await supabase
     .from("invitations")
