@@ -140,7 +140,7 @@ The `/invite/[token]` page renders a server component that fetches invitation de
 
 ## Pending Friends
 
-Migration `supabase/migrations/007_pending_friends.sql`. `pending_friendships (user_id, pending_member_id)` reuses `pending_members`, so one pending email can be both someone's pending friend and a pending group member. Friend invitations are `invitations` rows with `group_id = null`. `handle_new_user` turns pending friendships into `friendships` on sign-up. `pending_member_is_linked()` counts both group links and pending friendships, so a pending member is only deletable once nothing references it.
+Migration `supabase/migrations/007_pending_friends.sql`. `pending_friendships (user_id, pending_member_id)` reuses `pending_members`, so one pending email can be both someone's pending friend and a pending group member. Friend invitations are `invitations` rows with `group_id = null`. `handle_new_user` turns pending friendships into `friendships` on sign-up. Friendships are mutual (migration 008): rows stay directional, but the `friendships_mutual` trigger mirrors every insert/delete, so the API only ever writes the caller's own side. `pending_member_is_linked()` counts both group links and pending friendships, so a pending member is only deletable once nothing references it.
 
 ## Environment Variables
 
