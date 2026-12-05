@@ -173,7 +173,7 @@ export function splitByPercentage(
     amountOwed: Math.floor((totalAmount * percentage) / 100),
   }));
 
-  let assigned = splits.reduce((sum, s) => sum + s.amountOwed, 0);
+  const assigned = splits.reduce((sum, s) => sum + s.amountOwed, 0);
   let remainder = totalAmount - assigned;
 
   for (let i = 0; i < splits.length && remainder > 0; i++) {

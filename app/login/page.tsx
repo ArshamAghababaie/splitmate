@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Receipt, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { InstallBanner } from "@/components/ui/InstallBanner";
 
