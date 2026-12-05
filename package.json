@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "node scripts/inject-sw-version.mjs && next build",
+    "postbuild": "node scripts/inject-sw-version.mjs --restore",
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test lib/balance.test.ts"

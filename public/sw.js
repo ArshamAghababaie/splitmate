@@ -1,4 +1,4 @@
-const CACHE_NAME = "splitmate-v1783190614135";
+const CACHE_NAME = "splitmate-v__BUILD_ID__";
 const OFFLINE_URL = "/offline";
 
 const PRECACHE_URLS = [
