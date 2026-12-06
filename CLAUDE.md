@@ -31,6 +31,7 @@ A mobile-first expense-splitting and simple debt-tracking web app for a small pr
 - `categories` is two-level: parent group rows (`parent_id is null`) and leaf subcategory rows (`parent_id` set, self-referencing FK). `expenses.category_id` always points at a leaf row. Ordinary users may only insert leaf rows (RLS `parent_id is not null` check) — groups are curated reference data.
 - `expenses.group_id` is nullable — null means a quick loan between two people
 - Security hardening (RPC caller checks, execute grants, membership policies) in `supabase/migrations/006_security_hardening.sql`. The repo's SQL files do not fully mirror the live DB; snapshot it with `supabase/inspect_live_db.sql` before changing functions or policies.
+- Profile privacy (migrations 009/010): `profiles` and `pending_members` are readable only for connected people (`can_see_profile` / `can_see_pending_member`). Look up anyone else by exact email via the `find_profile_by_email` RPC; get-or-create pending rows via `ensure_pending_member` — never query those tables by email directly.
 - RLS enabled on every table. Policies use a `SECURITY DEFINER` function `is_group_member(group_id, user_id)` to check group membership without infinite recursion on `group_members`
 - A trigger on `auth.users` auto-creates a `profiles` row on sign-up
 - Supabase clients: `lib/supabase/client.ts` (browser), `lib/supabase/server.ts` (server)

@@ -1,6 +1,13 @@
 import { createClient, getAuthUser } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 
+type ProfileRow = {
+  id: string;
+  full_name: string | null;
+  email: string;
+  avatar_color: string | null;
+};
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -43,10 +50,8 @@ export async function POST(
 
     // CASE A: email is already registered
     const { data: profile } = await supabase
-      .from("profiles")
-      .select("id, full_name, email, avatar_color")
-      .eq("email", email)
-      .single();
+      .rpc("find_profile_by_email", { _email: email })
+      .maybeSingle<ProfileRow>();
 
     if (profile) {
       // Check not already a member
@@ -89,46 +94,31 @@ export async function POST(
       );
     }
 
-    // CASE B: email not yet registered
-    // Check not already pending in this group
-    const { data: existingPending } = await supabase
-      .from("pending_members")
-      .select("id")
-      .eq("email", email)
-      .single();
+    // CASE B: email not yet registered.
+    // pending_members.email is UNIQUE and the row may belong to another
+    // user's invite, so get-or-create it through the RPC.
+    const { data: pendingId, error: pendingError } = await supabase.rpc(
+      "ensure_pending_member",
+      { _email: email },
+    );
 
-    if (existingPending) {
-      const { data: alreadyInGroup } = await supabase
-        .from("group_pending_members")
-        .select("pending_member_id")
-        .eq("group_id", groupId)
-        .eq("pending_member_id", existingPending.id)
-        .single();
-
-      if (alreadyInGroup) {
-        return NextResponse.json({ error: "Already invited" }, { status: 400 });
-      }
-    }
-
-    // Upsert pending_members (email is UNIQUE — ignore duplicate on conflict)
-    await supabase
-      .from("pending_members")
-      .upsert(
-        { email, invited_by: user.id },
-        { onConflict: "email", ignoreDuplicates: true },
-      );
-
-    const { data: pendingMember } = await supabase
-      .from("pending_members")
-      .select("id")
-      .eq("email", email)
-      .single();
-
-    if (!pendingMember) {
+    if (pendingError || !pendingId) {
       return NextResponse.json(
-        { error: "Failed to create pending member" },
+        { error: pendingError?.message ?? "Failed to create pending member" },
         { status: 500 },
       );
+    }
+    const pendingMember = { id: pendingId as string };
+
+    const { data: alreadyInGroup } = await supabase
+      .from("group_pending_members")
+      .select("pending_member_id")
+      .eq("group_id", groupId)
+      .eq("pending_member_id", pendingMember.id)
+      .maybeSingle();
+
+    if (alreadyInGroup) {
+      return NextResponse.json({ error: "Already invited" }, { status: 400 });
     }
 
     // Insert into group_pending_members

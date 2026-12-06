@@ -75,14 +75,11 @@ export async function GET(request: Request) {
     // Exact email lookup for someone not yet connected.
     if (EMAIL_RE.test(q) && !results.some((p) => p.email.toLowerCase() === needle)) {
       const { data, error } = await supabase
-        .from("profiles")
-        .select(PROFILE_COLUMNS)
-        .eq("email", needle)
-        .neq("id", user.id)
-        .maybeSingle();
+        .rpc("find_profile_by_email", { _email: needle })
+        .maybeSingle<ProfileRow>();
       if (error)
         return NextResponse.json({ error: error.message }, { status: 500 });
-      if (data) results.unshift(data as ProfileRow);
+      if (data && data.id !== user.id) results.unshift(data);
     }
 
     return NextResponse.json(results.slice(0, MAX_RESULTS));

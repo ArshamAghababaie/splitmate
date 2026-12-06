@@ -108,10 +108,8 @@ export async function POST(request: Request) {
     }
 
     const { data: targetProfile } = await supabase
-      .from("profiles")
-      .select("id, full_name, email, avatar_color")
-      .eq("email", email)
-      .maybeSingle();
+      .rpc("find_profile_by_email", { _email: email })
+      .maybeSingle<ProfileRow>();
 
     // ---- Registered user ------------------------------------------------
     if (targetProfile) {
@@ -158,25 +156,20 @@ export async function POST(request: Request) {
     }
 
     // ---- Not signed up yet: pending friend + invite link ----------------
-    await supabase
-      .from("pending_members")
-      .upsert(
-        { email, invited_by: user.id },
-        { onConflict: "email", ignoreDuplicates: true },
-      );
+    // pending_members.email is UNIQUE and the row may belong to another
+    // user's invite, so get-or-create it through the RPC.
+    const { data: pendingId, error: pendingError } = await supabase.rpc(
+      "ensure_pending_member",
+      { _email: email },
+    );
 
-    const { data: pendingMember } = await supabase
-      .from("pending_members")
-      .select("id")
-      .eq("email", email)
-      .maybeSingle();
-
-    if (!pendingMember) {
+    if (pendingError || !pendingId) {
       return NextResponse.json(
-        { error: "Failed to create pending friend" },
+        { error: pendingError?.message ?? "Failed to create pending friend" },
         { status: 500 },
       );
     }
+    const pendingMember = { id: pendingId as string };
 
     const { data: alreadyPending } = await supabase
       .from("pending_friendships")
