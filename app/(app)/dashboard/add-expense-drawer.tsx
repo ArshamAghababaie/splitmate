@@ -58,6 +58,16 @@ type AddExpenseDrawerProps = {
   editData?: EditData;
 };
 
+/** Amount per id for an equal split; the remainder goes to the first ids. */
+function equalShares(amount: number, ids: string[]): Map<string, number> {
+  const shares = new Map<string, number>();
+  if (ids.length === 0) return shares;
+  const base = Math.floor(amount / ids.length);
+  const remainder = amount % ids.length;
+  ids.forEach((id, i) => shares.set(id, base + (i < remainder ? 1 : 0)));
+  return shares;
+}
+
 const EMPTY_CATEGORIES: CategoryGroup[] = [];
 const EMPTY_MEMBERS: Member[] = [];
 
@@ -87,6 +97,10 @@ export function AddExpenseDrawer({
   >({});
   // Equal split only: members left out of this expense (everyone is in by default).
   const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
+  // Edit mode: id of the expense whose split type has been worked out once
+  // its group's members are loaded (Equal if the splits are an exact equal
+  // split of some members, else Custom).
+  const [splitModeFor, setSplitModeFor] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -124,6 +138,7 @@ export function AddExpenseDrawer({
     setCustomSplits({});
     setPercentageSplits({});
     setExcludedIds(new Set());
+    setSplitModeFor(null);
     setError("");
     setSubmitting(false);
   }, [prefilledGroupId, userId]);
@@ -138,7 +153,7 @@ export function AddExpenseDrawer({
       setPaidBy(editData.paidBy ?? "");
       setPendingPaidBy(editData.pendingPaidBy ?? "");
       setGroupId(editData.groupId);
-      setSplitType("custom");
+      // Split type (Equal vs Custom) is chosen once members load — see below.
       const custom: Record<string, string> = {};
       for (const s of editData.splits) {
         const key = s.userId ?? s.pendingMemberId;
@@ -147,6 +162,38 @@ export function AddExpenseDrawer({
       setCustomSplits(custom);
     }
   }, [open, resetForm, editData]);
+
+  if (
+    open &&
+    editData &&
+    splitModeFor !== editData.id &&
+    groupId === editData.groupId &&
+    members.length > 0
+  ) {
+    setSplitModeFor(editData.id);
+    const owed = new Map<string, number>();
+    for (const s of editData.splits) {
+      const key = s.userId ?? s.pendingMemberId;
+      if (key && s.amountOwed > 0) owed.set(key, s.amountOwed);
+    }
+    const memberIds = new Set(members.map((m) => m.id));
+    const allKnown = [...owed.keys()].every((id) => memberIds.has(id));
+    // Same order the Equal tab uses, so saving unchanged moves nothing.
+    const sharingIds = members.filter((m) => owed.has(m.id)).map((m) => m.id);
+    const expected = equalShares(editData.amountToman, sharingIds);
+    const isEqual =
+      allKnown &&
+      sharingIds.length > 0 &&
+      sharingIds.every((id) => expected.get(id) === owed.get(id));
+    if (isEqual) {
+      setSplitType("equal");
+      setExcludedIds(
+        new Set(members.filter((m) => !owed.has(m.id)).map((m) => m.id)),
+      );
+    } else {
+      setSplitType("custom");
+    }
+  }
 
   const amountNum = parseInt(amount, 10) || 0;
 
@@ -182,13 +229,11 @@ export function AddExpenseDrawer({
     if (splitType === "equal") {
       // Only the people still ticked share the cost; the rest get no split.
       const sharing = splitMembers.filter((m) => !excludedIds.has(m.id));
-      if (sharing.length === 0) return [];
-      const base = Math.floor(amountNum / sharing.length);
-      const remainder = amountNum % sharing.length;
-      return sharing.map((m, i) => ({
+      const shares = equalShares(amountNum, sharing.map((m) => m.id));
+      return sharing.map((m) => ({
         userId: m.isPending ? null : m.id,
         pendingMemberId: m.isPending ? m.id : null,
-        amountOwed: base + (i < remainder ? 1 : 0),
+        amountOwed: shares.get(m.id) ?? 0,
       }));
     }
 
@@ -221,6 +266,13 @@ export function AddExpenseDrawer({
     });
   };
   const sharingCount = splitMembers.filter((m) => !excludedIds.has(m.id)).length;
+  const allIncluded = sharingCount === splitMembers.length;
+  const toggleAll = () => {
+    hapticLight();
+    setExcludedIds(
+      allIncluded ? new Set(splitMembers.map((m) => m.id)) : new Set(),
+    );
+  };
   const equalToggleable = splitType === "equal" && splitMembers.length > 1;
 
   const splitsTotal = computedSplits().reduce((s, x) => s + x.amountOwed, 0);
@@ -516,6 +568,18 @@ export function AddExpenseDrawer({
                   setPercentageSplits({});
                 }}
               />
+            )}
+
+            {equalToggleable && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={toggleAll}
+                  className="text-xs font-semibold underline underline-offset-2 text-ink-muted hover:text-ink"
+                >
+                  {allIncluded ? "Deselect all" : "Select all"}
+                </button>
+              </div>
             )}
 
             <div className="space-y-2">
