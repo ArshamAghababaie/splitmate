@@ -32,10 +32,7 @@ export function UserSearchInput({
   const wrapperRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (query.length < 2) {
-      setResults([]);
-      return;
-    }
+    if (query.length < 2) return;
 
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(async () => {
@@ -90,10 +87,11 @@ export function UserSearchInput({
         />
         <input
           type="text"
-          placeholder="Search by name or email..."
+          placeholder="Name, or full email for someone new"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
+            if (e.target.value.length < 2) setResults([]);
             setShowResults(true);
           }}
           onFocus={() => setShowResults(true)}
@@ -145,7 +143,7 @@ export function UserSearchInput({
         filteredResults.length === 0 &&
         results.length === 0 && (
           <p className="text-xs text-ink-muted text-center py-2">
-            No users found
+            No match. For someone new, type their full email
           </p>
         )}
 
