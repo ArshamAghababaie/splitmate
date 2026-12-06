@@ -1,5 +1,6 @@
 import { createClient, getAuthUser } from "@/lib/supabase/server";
 import { getOrCreateFriendInvite } from "@/lib/friend-invites";
+import { siteOrigin } from "@/lib/site-url";
 import type { FriendProfile } from "@/types";
 import { NextResponse } from "next/server";
 
@@ -198,6 +199,7 @@ export async function POST(request: Request) {
       user.id,
       pendingMember.id,
       email,
+      siteOrigin(request),
     );
 
     const friend: FriendProfile = {

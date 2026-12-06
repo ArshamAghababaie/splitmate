@@ -1,5 +1,6 @@
 import { createClient, getAuthUser } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
+import { siteOrigin } from "@/lib/site-url";
 
 type ProfileRow = {
   id: string;
@@ -164,8 +165,7 @@ export async function POST(
       );
     }
 
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "";
-    const inviteUrl = `${siteUrl}/invite/${invitation.token}`;
+    const inviteUrl = `${siteOrigin(request)}/invite/${invitation.token}`;
     const inviteText = `Hey! I've added you to "${groupName}" on SplitMate so we can track our shared expenses together.\n\nSign in here to see your balance:\n${inviteUrl}`;
 
     return NextResponse.json({

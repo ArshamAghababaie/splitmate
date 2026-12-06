@@ -10,6 +10,7 @@ export async function getOrCreateFriendInvite(
   userId: string,
   pendingMemberId: string,
   email: string,
+  origin: string,
 ): Promise<{ inviteUrl: string; inviteText: string } | null> {
   const { data: existing } = await supabase
     .from("invitations")
@@ -40,8 +41,7 @@ export async function getOrCreateFriendInvite(
     token = created.token as string;
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "";
-  const inviteUrl = `${siteUrl}/invite/${token}`;
+  const inviteUrl = `${origin}/invite/${token}`;
   const inviteText = `Hey! I've added you as a friend on SplitMate so we can split expenses together.\n\nSign in here to join:\n${inviteUrl}`;
   return { inviteUrl, inviteText };
 }

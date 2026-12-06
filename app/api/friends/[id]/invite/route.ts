@@ -1,11 +1,12 @@
 import { createClient, getAuthUser } from "@/lib/supabase/server";
 import { getOrCreateFriendInvite } from "@/lib/friend-invites";
+import { siteOrigin } from "@/lib/site-url";
 import { NextResponse } from "next/server";
 
 // POST /api/friends/[id]/invite — invite text for a pending friend.
 // Reuses an unexpired invitation or creates a fresh one (they last 7 days).
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -34,6 +35,7 @@ export async function POST(
       user.id,
       pendingMemberId,
       email,
+      siteOrigin(request),
     );
 
     if (!invite) {
