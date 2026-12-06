@@ -1,30 +1,21 @@
 "use client";
 
 import { LogOut, User } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { createClient } from "@/lib/supabase/client";
+import { useCurrentUser } from "@/components/providers/AppProviders";
 
-type ProfileContentProps = {
-  userId: string;
-  userName: string;
-  userEmail: string;
-};
-
-export function ProfileContent({
-  userId,
-  userName,
-  userEmail,
-}: ProfileContentProps) {
-  const router = useRouter();
+export function ProfileContent() {
+  const { id: userId, name: userName, email: userEmail } = useCurrentUser();
 
   const handleSignOut = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
-    router.push("/login");
+    // Full page load so the in-memory data cache of this user is dropped.
+    window.location.replace("/login");
   };
 
   return (

@@ -1,5 +1,4 @@
 import { createServerClient } from "@supabase/ssr";
-import { cache } from "react";
 import { cookies } from "next/headers";
 
 export async function createClient() {
@@ -53,17 +52,4 @@ export async function getAuthUser(
     email: typeof claims.email === "string" ? claims.email : undefined,
     user_metadata: (claims.user_metadata as Record<string, unknown>) ?? {},
   };
-}
-
-/** Per-request cached current user, for server components and layouts. */
-export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
-  const supabase = await createClient();
-  return getAuthUser(supabase);
-});
-
-export function getDisplayName(user: AuthUser, fallback: string): string {
-  const { full_name, name } = user.user_metadata;
-  if (typeof full_name === "string" && full_name) return full_name;
-  if (typeof name === "string" && name) return name;
-  return fallback;
 }

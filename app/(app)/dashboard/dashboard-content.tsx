@@ -15,6 +15,7 @@ import { AddExpenseDrawer } from "./add-expense-drawer";
 import { getCategoryIcon } from "@/lib/category-icons";
 import { relativeDate } from "@/lib/format";
 import { revalidateAll } from "@/lib/swr";
+import { useCurrentUser } from "@/components/providers/AppProviders";
 import { useToast } from "@/components/ui/Toast";
 
 type Group = {
@@ -43,13 +44,8 @@ type RecentExpense = {
   groups: { name: string } | null;
 };
 
-export function DashboardContent({
-  userId,
-  userName,
-}: {
-  userId: string;
-  userName: string;
-}) {
+export function DashboardContent() {
+  const { id: userId, name: userName } = useCurrentUser();
   const [expenseOpen, setExpenseOpen] = useState(false);
   const { toast } = useToast();
 
