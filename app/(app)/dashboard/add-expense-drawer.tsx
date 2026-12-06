@@ -571,11 +571,14 @@ export function AddExpenseDrawer({
             )}
 
             {equalToggleable && (
-              <div className="flex justify-end">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink-muted">
+                  {sharingCount} of {splitMembers.length} sharing
+                </span>
                 <button
                   type="button"
                   onClick={toggleAll}
-                  className="text-xs font-semibold underline underline-offset-2 text-ink-muted hover:text-ink"
+                  className="min-h-9 rounded-lg border-2 border-ink bg-surface px-3 py-1.5 text-xs font-semibold active:translate-x-[1px] active:translate-y-[1px]"
                 >
                   {allIncluded ? "Deselect all" : "Select all"}
                 </button>
@@ -604,14 +607,14 @@ export function AddExpenseDrawer({
                         }
                       },
                     })}
-                    className={`flex items-center gap-3 rounded-lg border-2 bg-surface p-3 transition-all duration-150 ${
+                    className={`flex items-center gap-3 rounded-lg border-2 p-3 ${
                       equalToggleable
-                        ? `cursor-pointer select-none ${
+                        ? `cursor-pointer select-none transition-colors duration-150 ${
                             included
-                              ? "border-ink shadow-[2px_2px_0px_#0D0D0D]"
-                              : "border-ink/20 opacity-50"
+                              ? "border-ink bg-surface shadow-[2px_2px_0px_#0D0D0D]"
+                              : "border-ink/20 bg-surface-alt text-ink-muted"
                           }`
-                        : "border-ink/20"
+                        : "border-ink/20 bg-surface"
                     }`}
                   >
                     {equalToggleable && (
@@ -624,17 +627,27 @@ export function AddExpenseDrawer({
                         {included && <Check size={14} strokeWidth={3} />}
                       </span>
                     )}
-                    {m.isPending ? (
-                      <GhostAvatar size="sm" />
-                    ) : (
-                      <Avatar
-                        userId={m.id}
-                        name={m.fullName ?? m.email}
-                        size="sm"
-                        color={m.avatarColor}
-                      />
-                    )}
-                    <span className="flex-1 text-sm font-medium truncate">
+                    <span
+                      className={`shrink-0 ${
+                        equalToggleable && !included ? "opacity-40 grayscale" : ""
+                      }`}
+                    >
+                      {m.isPending ? (
+                        <GhostAvatar size="sm" />
+                      ) : (
+                        <Avatar
+                          userId={m.id}
+                          name={m.fullName ?? m.email}
+                          size="sm"
+                          color={m.avatarColor}
+                        />
+                      )}
+                    </span>
+                    <span
+                      className={`flex-1 text-sm font-medium truncate ${
+                        equalToggleable && !included ? "line-through" : ""
+                      }`}
+                    >
                       {m.isPending ? (
                         <>
                           <span className="truncate">{m.email}</span>
@@ -701,7 +714,7 @@ export function AddExpenseDrawer({
                 }`}
               >
                 {sharingCount > 0
-                  ? `Split equally between ${sharingCount} of ${splitMembers.length} · tap a person to leave them out`
+                  ? "Tap a person to leave them out of this expense"
                   : "Select at least one person"}
               </p>
             )}
