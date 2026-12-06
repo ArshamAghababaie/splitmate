@@ -51,7 +51,14 @@ export function AppProviders({
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       const next = toCurrentUser(session);
       if (!next) {
-        window.location.replace("/login");
+        // Clear whatever session cookies remain before leaving: if the proxy
+        // still saw a session it would bounce /login back here in a loop.
+        // Deferred: auth calls inside this callback would deadlock.
+        setTimeout(() => {
+          supabase.auth
+            .signOut({ scope: "local" })
+            .finally(() => window.location.replace("/login"));
+        }, 0);
         return;
       }
       setUser((prev) =>

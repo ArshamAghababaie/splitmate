@@ -36,7 +36,10 @@ export default function LoginPage() {
     if (signingIn) return;
     setSigningIn(true);
 
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? window.location.origin;
+    // Always come back to the origin the sign-in started on: the PKCE code
+    // verifier cookie lives on this domain, so a callback on another domain
+    // (e.g. production, from a preview deployment) cannot finish the login.
+    const siteUrl = window.location.origin;
 
     const { data, error } = await supabaseRef.current.auth.signInWithOAuth({
       provider: "google",
