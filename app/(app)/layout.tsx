@@ -1,25 +1,24 @@
-import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser, getDisplayName } from "@/lib/supabase/server";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { AppProviders } from "@/components/providers/AppProviders";
 
 export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  const userName =
-    user?.user_metadata?.full_name ?? user?.user_metadata?.name ?? "there";
+  const user = await getCurrentUser();
+  const userId = user?.id ?? "";
+  const userName = user ? getDisplayName(user, "there") : "there";
 
   return (
-    <div className="flex min-h-dvh flex-col pb-16 md:pb-0 md:pl-60">
-      <Sidebar userId={user?.id ?? ""} userName={userName} />
-      {children}
-      <BottomNav userId={user?.id ?? ""} userName={userName} />
-    </div>
+    <AppProviders userId={userId} userName={userName}>
+      <div className="flex min-h-dvh flex-col pb-16 md:pb-0 md:pl-60">
+        <Sidebar userId={userId} userName={userName} />
+        {children}
+        <BottomNav userId={userId} userName={userName} />
+      </div>
+    </AppProviders>
   );
 }

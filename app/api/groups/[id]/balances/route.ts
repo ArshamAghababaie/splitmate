@@ -3,7 +3,7 @@ import {
   calculateSimplifiedGroupDebts,
   calculateBalances,
 } from "@/lib/balance";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuthUser } from "@/lib/supabase/server";
 import type { ExpenseWithSplits, Settlement } from "@/types";
 import { NextResponse } from "next/server";
 
@@ -16,9 +16,7 @@ export async function GET(
     const mode = new URL(request.url).searchParams.get("mode");
     const simplified = mode === "simplified";
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await getAuthUser(supabase);
     if (!user)
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

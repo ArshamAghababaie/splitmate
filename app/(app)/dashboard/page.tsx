@@ -1,19 +1,13 @@
-import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser, getDisplayName } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { DashboardContent } from "./dashboard-content";
 
 export default async function DashboardPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getCurrentUser();
 
   if (!user) redirect("/login");
 
-  const name =
-    user.user_metadata?.full_name ??
-    user.user_metadata?.name ??
-    "User";
+  const name = getDisplayName(user, "User");
 
   return <DashboardContent userId={user.id} userName={name} />;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
+import useSWR from "swr";
 import { CheckCircle, Check, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -16,8 +17,8 @@ import {
   SettlementFilterPills,
   type SettlementFilter,
 } from "@/components/shared/SettlementFilterPills";
-import { createClient } from "@/lib/supabase/client";
-import { fetchJSON } from "@/lib/api";
+import { revalidateAll } from "@/lib/swr";
+import { useCurrentUser } from "@/components/providers/AppProviders";
 
 type DebtItem = {
   groupId: string;
@@ -44,96 +45,68 @@ type PersonBalance = {
   debts: DebtItem[];
 };
 
+function groupByPerson(allDebts: DebtItem[], userId: string) {
+  let totalOwed = 0;
+  let totalOwe = 0;
+  const personMap = new Map<string, PersonBalance>();
+
+  for (const d of allDebts) {
+    const youOwe = d.fromUser === userId;
+    const otherId = youOwe ? d.toUser : d.fromUser;
+    const otherProfile = youOwe ? d.toUserProfile : d.fromUserProfile;
+    const otherIsPending = youOwe ? d.toIsPending : d.fromIsPending;
+    const otherEmail = youOwe ? d.toEmail : d.fromEmail;
+    const amount = youOwe ? -d.amountToman : d.amountToman;
+
+    if (youOwe) totalOwe += d.amountToman;
+    else totalOwed += d.amountToman;
+
+    const existing = personMap.get(otherId);
+    if (existing) {
+      existing.net += amount;
+      existing.debts.push(d);
+      if (d.hasHistory) existing.hasHistory = true;
+    } else {
+      personMap.set(otherId, {
+        userId: otherId,
+        name: otherIsPending
+          ? (otherEmail ?? "Pending")
+          : (otherProfile?.full_name ?? "Unknown"),
+        avatarColor: otherProfile?.avatar_color ?? null,
+        isPending: otherIsPending,
+        email: otherEmail,
+        net: amount,
+        hasHistory: !!d.hasHistory,
+        debts: [d],
+      });
+    }
+  }
+
+  const personBalances = Array.from(personMap.values()).sort(
+    (a, b) => Math.abs(b.net) - Math.abs(a.net),
+  );
+  return { personBalances, totalOwed, totalOwe };
+}
+
 export default function BalancesPage() {
-  const [personBalances, setPersonBalances] = useState<PersonBalance[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [userId, setUserId] = useState("");
-  const [netBalance, setNetBalance] = useState(0);
-  const [totalOwed, setTotalOwed] = useState(0);
-  const [totalOwe, setTotalOwe] = useState(0);
+  const { id: userId } = useCurrentUser();
   const [settleDebt, setSettleDebt] = useState<DebtItem | null>(null);
   const [settledIds, setSettledIds] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<SettlementFilter>("all");
 
+  const { data, isLoading: loading } = useSWR<{ debts: DebtItem[] }>(
+    "/api/balances",
+  );
+
+  const { personBalances, totalOwed, totalOwe } = useMemo(
+    () => groupByPerson(data?.debts ?? [], userId),
+    [data, userId],
+  );
+  const netBalance = totalOwed - totalOwe;
+
   const loadData = useCallback(async () => {
-    try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-      setUserId(user.id);
-
-      const groupsData = await fetchJSON<{ id: string }[]>("/api/groups");
-      if (!Array.isArray(groupsData)) return;
-
-      const allDebts: DebtItem[] = [];
-      await Promise.all(
-        groupsData.map(async (g: { id: string }) => {
-          const balData = await fetchJSON<{ debts: DebtItem[] }>(
-            `/api/groups/${g.id}/balances?mode=simplified`,
-          );
-          if (!balData?.debts) return;
-          for (const d of balData.debts) {
-            if (d.fromUser === user.id || d.toUser === user.id) {
-              allDebts.push({ ...d, groupId: g.id });
-            }
-          }
-        }),
-      );
-
-      let owed = 0;
-      let owe = 0;
-      const personMap = new Map<string, PersonBalance>();
-
-      for (const d of allDebts) {
-        const youOwe = d.fromUser === user.id;
-        const otherId = youOwe ? d.toUser : d.fromUser;
-        const otherProfile = youOwe ? d.toUserProfile : d.fromUserProfile;
-        const otherIsPending = youOwe ? d.toIsPending : d.fromIsPending;
-        const otherEmail = youOwe ? d.toEmail : d.fromEmail;
-        const amount = youOwe ? -d.amountToman : d.amountToman;
-
-        if (youOwe) owe += d.amountToman;
-        else owed += d.amountToman;
-
-        const existing = personMap.get(otherId);
-        if (existing) {
-          existing.net += amount;
-          existing.debts.push(d);
-          if (d.hasHistory) existing.hasHistory = true;
-        } else {
-          personMap.set(otherId, {
-            userId: otherId,
-            name: otherIsPending
-              ? (otherEmail ?? "Pending")
-              : (otherProfile?.full_name ?? "Unknown"),
-            avatarColor: otherProfile?.avatar_color ?? null,
-            isPending: otherIsPending,
-            email: otherEmail,
-            net: amount,
-            hasHistory: !!d.hasHistory,
-            debts: [d],
-          });
-        }
-      }
-
-      setTotalOwed(owed);
-      setTotalOwe(owe);
-      setNetBalance(owed - owe);
-      setPersonBalances(
-        Array.from(personMap.values()).sort(
-          (a, b) => Math.abs(b.net) - Math.abs(a.net),
-        ),
-      );
-    } finally {
-      setLoading(false);
-    }
+    await revalidateAll();
   }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
   const handleDebtSettled = (amountToman: number) => {
     if (!settleDebt) return;

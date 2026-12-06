@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import useSWR from "swr";
 import { Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { hapticSuccess, hapticError } from "@/lib/haptics";
 import { Drawer } from "@/components/ui/Drawer";
@@ -57,6 +58,9 @@ type AddExpenseDrawerProps = {
   editData?: EditData;
 };
 
+const EMPTY_CATEGORIES: CategoryGroup[] = [];
+const EMPTY_MEMBERS: Member[] = [];
+
 export function AddExpenseDrawer({
   open,
   onClose,
@@ -67,9 +71,7 @@ export function AddExpenseDrawer({
   editData,
 }: AddExpenseDrawerProps) {
   const [step, setStep] = useState(1);
-  const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
   const [categorySelectorOpen, setCategorySelectorOpen] = useState(false);
-  const [members, setMembers] = useState<Member[]>([]);
   const [groupId, setGroupId] = useState(prefilledGroupId ?? "");
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
@@ -90,34 +92,23 @@ export function AddExpenseDrawer({
     if (prefilledGroupId) setGroupId(prefilledGroupId);
   }, [prefilledGroupId]);
 
-  useEffect(() => {
-    if (!open) return;
-    fetch("/api/categories")
-      .then((r) => {
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((data) => {
-        if (Array.isArray(data)) setCategoryGroups(data);
-      })
-      .catch(() => {});
-  }, [open]);
+  // Categories are reference data: load once, then reuse the cached copy.
+  const { data: categoryData } = useSWR<CategoryGroup[]>(
+    open ? "/api/categories" : null,
+    { revalidateIfStale: false, revalidateOnFocus: false },
+  );
+  const categoryGroups = Array.isArray(categoryData)
+    ? categoryData
+    : EMPTY_CATEGORIES;
 
-  useEffect(() => {
-    if (!groupId) {
-      setMembers([]);
-      return;
-    }
-    fetch(`/api/groups/${groupId}`)
-      .then((r) => {
-        if (!r.ok) return null;
-        return r.json();
-      })
-      .then((data) => {
-        if (Array.isArray(data?.members)) setMembers(data.members);
-      })
-      .catch(() => {});
-  }, [groupId]);
+  // Same cache key as the group page, so members are usually already loaded.
+  const { data: groupData } = useSWR<{ members?: Member[] }>(
+    groupId ? `/api/groups/${groupId}` : null,
+  );
+  const members =
+    groupId && Array.isArray(groupData?.members)
+      ? groupData.members
+      : EMPTY_MEMBERS;
 
   const resetForm = useCallback(() => {
     setStep(1);

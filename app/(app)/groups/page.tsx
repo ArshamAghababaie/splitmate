@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import useSWR from "swr";
 import { Users, Plus, Loader2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -14,8 +15,8 @@ import { SkeletonCard } from "@/components/ui/SkeletonCard";
 import { Drawer } from "@/components/ui/Drawer";
 import { Input } from "@/components/ui/Input";
 import { UserSearchInput } from "@/components/shared/UserSearchInput";
-import { createClient } from "@/lib/supabase/client";
 import { fetchJSON } from "@/lib/api";
+import { revalidateAll } from "@/lib/swr";
 import { getAvatarColor } from "@/lib/avatar-colors";
 import type { FriendProfile } from "@/types";
 
@@ -34,10 +35,10 @@ type Group = {
   netBalance: number;
 };
 
-type DebtItem = {
-  fromUser: string;
-  toUser: string;
-  amountToman: number;
+type ApiGroup = Omit<Group, "netBalance">;
+
+type MyBalances = {
+  groups: Record<string, { owed: number; owe: number }>;
 };
 
 type SelectedUser = {
@@ -48,8 +49,6 @@ type SelectedUser = {
 };
 
 export default function GroupsPage() {
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [loading, setLoading] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
@@ -59,58 +58,20 @@ export default function GroupsPage() {
   const [friends, setFriends] = useState<FriendProfile[]>([]);
   const [friendsLoading, setFriendsLoading] = useState(false);
 
-  const load = async () => {
-    try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      const currentUserId = user?.id ?? "";
-
-      type ApiGroup = {
-        id: string;
-        name: string;
-        memberCount: number;
-        pendingCount: number;
-        memberPreview: MemberPreview[];
-      };
-      const data = await fetchJSON<ApiGroup[]>("/api/groups");
-      if (!Array.isArray(data)) return;
-
-      const enriched = await Promise.all(
-        data.map(async (g: ApiGroup) => {
-          const balData = await fetchJSON<{ debts: DebtItem[] }>(
-            `/api/groups/${g.id}/balances`,
-          );
-
-          let net = 0;
-          if (balData?.debts) {
-            for (const d of balData.debts as DebtItem[]) {
-              if (d.toUser === currentUserId) net += d.amountToman;
-              if (d.fromUser === currentUserId) net -= d.amountToman;
-            }
-          }
-
-          return {
-            id: g.id,
-            name: g.name,
-            memberCount: g.memberCount,
-            pendingCount: g.pendingCount ?? 0,
-            memberPreview: g.memberPreview ?? [],
-            netBalance: net,
-          };
-        }),
-      );
-
-      setGroups(enriched);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
+  const groupsQuery = useSWR<ApiGroup[]>("/api/groups");
+  const balancesQuery = useSWR<MyBalances>("/api/balances");
+  const loading = groupsQuery.isLoading;
+  const groups: Group[] = (groupsQuery.data ?? []).map((g) => {
+    const bal = balancesQuery.data?.groups[g.id];
+    return {
+      id: g.id,
+      name: g.name,
+      memberCount: g.memberCount,
+      pendingCount: g.pendingCount ?? 0,
+      memberPreview: g.memberPreview ?? [],
+      netBalance: bal ? bal.owed - bal.owe : 0,
+    };
+  });
 
   const handleCreate = async () => {
     if (!newName.trim()) return;
@@ -140,8 +101,7 @@ export default function GroupsPage() {
       setNewName("");
       setSelectedMembers([]);
       setDrawerOpen(false);
-      setLoading(true);
-      load();
+      await revalidateAll();
     } finally {
       setCreating(false);
     }

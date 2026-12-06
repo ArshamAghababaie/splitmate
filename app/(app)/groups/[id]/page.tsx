@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useState, useCallback, useRef, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   UserPlus,
@@ -42,7 +42,9 @@ import { getCategoryIcon } from "@/lib/category-icons";
 import { hapticSuccess, hapticError } from "@/lib/haptics";
 import { formatAmount, formatDate, relativeDate } from "@/lib/format";
 import { getAvatarColor } from "@/lib/avatar-colors";
-import { createClient } from "@/lib/supabase/client";
+import useSWR from "swr";
+import { revalidateAll } from "@/lib/swr";
+import { useCurrentUser } from "@/components/providers/AppProviders";
 import { fetchJSON } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import type { FriendProfile } from "@/types";
@@ -110,18 +112,23 @@ const BALANCE_MODE_OPTIONS: {
   { value: "simplified", label: "Simplified" },
 ];
 
+type GroupResponse = {
+  group: {
+    id: string;
+    name: string;
+    createdBy: string;
+    createdAt: string;
+  };
+  members: Member[];
+};
+
+const EMPTY_EXPENSES: Expense[] = [];
+const EMPTY_DEBTS: DebtItem[] = [];
+
 export default function GroupDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { toast } = useToast();
-  const [group, setGroup] = useState<{
-    name: string;
-    createdBy: string;
-    members: Member[];
-  } | null>(null);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [debts, setDebts] = useState<DebtItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"expenses" | "balances" | "members">(
     "expenses",
   );
@@ -130,13 +137,19 @@ export default function GroupDetailPage() {
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [settleDebt, setSettleDebt] = useState<DebtItem | null>(null);
   const [settledKeys, setSettledKeys] = useState<Set<string>>(new Set());
-  const [userId, setUserId] = useState("");
+  const { id: userId } = useCurrentUser();
   const [balanceMode, setBalanceMode] = useState<"detailed" | "simplified">(
     "detailed",
   );
-  const [balancesLoading, setBalancesLoading] = useState(false);
-  const [settlementFilter, setSettlementFilter] =
-    useState<SettlementFilter>("all");
+  // The filter belongs to one group: navigating to another group resets it.
+  const [filterState, setFilterState] = useState<{
+    groupId: string;
+    filter: SettlementFilter;
+  }>({ groupId: id, filter: "all" });
+  const settlementFilter: SettlementFilter =
+    filterState.groupId === id ? filterState.filter : "all";
+  const setSettlementFilter = (filter: SettlementFilter) =>
+    setFilterState({ groupId: id, filter });
 
   // Action menu state
   const [actionMenuOpen, setActionMenuOpen] = useState(false);
@@ -188,71 +201,74 @@ export default function GroupDetailPage() {
   );
   const [removingPendingMember, setRemovingPendingMember] = useState(false);
 
-  const isCreator = group?.createdBy === userId;
-
-  const loadDebts = useCallback(
-    async (mode: "detailed" | "simplified") => {
-      setBalancesLoading(true);
-      try {
-        const balData = await fetchJSON<{ debts: DebtItem[] }>(
-          `/api/groups/${id}/balances?mode=${mode}`,
-        );
-        if (balData?.debts) setDebts(balData.debts);
-      } finally {
-        setBalancesLoading(false);
-      }
-    },
-    [id],
+  // Data comes from the shared SWR cache: revisiting a group renders the
+  // cached copy immediately while a background request refreshes it.
+  const groupQuery = useSWR<GroupResponse>(`/api/groups/${id}`);
+  const expensesQuery = useSWR<Expense[]>(`/api/groups/${id}/expenses`);
+  const debtsQuery = useSWR<{ debts: DebtItem[] }>(
+    `/api/groups/${id}/balances?mode=${balanceMode}`,
+    { keepPreviousData: true },
   );
 
-  const loadData = useCallback(async () => {
-    try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) setUserId(user.id);
+  const loading = groupQuery.isLoading || expensesQuery.isLoading;
+  const balancesLoading = debtsQuery.isLoading;
+  const expenses = expensesQuery.data ?? EMPTY_EXPENSES;
+  const debts = debtsQuery.data?.debts ?? EMPTY_DEBTS;
+  const groupData = groupQuery.data;
+  const group = useMemo(
+    () =>
+      groupData?.group
+        ? {
+            name: groupData.group.name,
+            createdBy: groupData.group.createdBy,
+            members: groupData.members ?? [],
+          }
+        : null,
+    [groupData],
+  );
 
-      const [groupData, expData] = await Promise.all([
-        fetchJSON<{
-          group: {
-            id: string;
-            name: string;
-            createdBy: string;
-            createdAt: string;
+  type GroupView = NonNullable<typeof group>;
+  const { mutate: mutateGroup } = groupQuery;
+  const { mutate: mutateExpenses } = expensesQuery;
+
+  // Optimistic local edits to the cached group (member added/removed, rename).
+  const setGroup = useCallback(
+    (update: (prev: GroupView | null) => GroupView | null) => {
+      mutateGroup(
+        (prev) => {
+          if (!prev?.group) return prev;
+          const next = update({
+            name: prev.group.name,
+            createdBy: prev.group.createdBy,
+            members: prev.members ?? [],
+          });
+          if (!next) return prev;
+          return {
+            group: { ...prev.group, name: next.name, createdBy: next.createdBy },
+            members: next.members,
           };
-          members: Member[];
-        }>(`/api/groups/${id}`),
-        fetchJSON<Expense[]>(`/api/groups/${id}/expenses`),
-        loadDebts(balanceMode),
-      ]);
+        },
+        { revalidate: false },
+      );
+    },
+    [mutateGroup],
+  );
 
-      if (groupData?.group) {
-        setGroup({
-          name: groupData.group.name,
-          createdBy: groupData.group.createdBy,
-          members: groupData.members ?? [],
-        });
-      }
-      if (Array.isArray(expData)) setExpenses(expData);
-    } finally {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  const setExpenses = useCallback(
+    (update: (prev: Expense[]) => Expense[]) => {
+      mutateExpenses((prev) => update(prev ?? []), { revalidate: false });
+    },
+    [mutateExpenses],
+  );
 
-  useEffect(() => {
-    loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const isCreator = group?.createdBy === userId;
+
+  const loadData = useCallback(async () => {
+    await revalidateAll();
   }, []);
-
-  useEffect(() => {
-    setSettlementFilter("all");
-  }, [id]);
 
   const handleBalanceModeChange = (mode: "detailed" | "simplified") => {
     setBalanceMode(mode);
-    loadDebts(mode);
   };
 
   // Add member
@@ -565,6 +581,7 @@ export default function GroupDetailPage() {
             prev.filter((e) => e.id !== deleteExpenseTarget),
           );
           setFadingExpense(null);
+          revalidateAll();
         }, 400);
         toast.success("Expense deleted");
       } else {

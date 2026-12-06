@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import useSWR from "swr";
 import {
   Users,
   UserPlus,
@@ -20,7 +21,6 @@ import { SkeletonCard } from "@/components/ui/SkeletonCard";
 import { Drawer } from "@/components/ui/Drawer";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import { fetchJSON } from "@/lib/api";
 import { copyTextAsync } from "@/lib/clipboard";
 import { useToast } from "@/components/ui/Toast";
 import { hapticSuccess, hapticError } from "@/lib/haptics";
@@ -36,10 +36,25 @@ function sortFriends(list: FriendProfile[]) {
   });
 }
 
+const EMPTY_FRIENDS: FriendProfile[] = [];
+
 export default function FriendsPage() {
   const { toast } = useToast();
-  const [friends, setFriends] = useState<FriendProfile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data, isLoading: loading, mutate } = useSWR<{
+    friends: FriendProfile[];
+  }>("/api/friends");
+  const friends = data?.friends ?? EMPTY_FRIENDS;
+  // Optimistic edits to the cached list; no refetch needed.
+  const setFriends = (
+    update: FriendProfile[] | ((cur: FriendProfile[]) => FriendProfile[]),
+  ) =>
+    mutate(
+      (cur) => ({
+        friends:
+          typeof update === "function" ? update(cur?.friends ?? []) : update,
+      }),
+      { revalidate: false },
+    );
   const [addOpen, setAddOpen] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [adding, setAdding] = useState(false);
@@ -52,21 +67,6 @@ export default function FriendsPage() {
   );
   const [removing, setRemoving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const load = async () => {
-    try {
-      const data = await fetchJSON<{ friends: FriendProfile[] }>(
-        "/api/friends",
-      );
-      setFriends(data?.friends ?? []);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
 
   useEffect(() => {
     if (addOpen) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import useSWR from "swr";
 import { Receipt, Users, ArrowRight } from "lucide-react";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import Link from "next/link";
@@ -13,7 +14,7 @@ import { FAB } from "@/components/layout/FAB";
 import { AddExpenseDrawer } from "./add-expense-drawer";
 import { getCategoryIcon } from "@/lib/category-icons";
 import { relativeDate } from "@/lib/format";
-import { fetchJSON } from "@/lib/api";
+import { revalidateAll } from "@/lib/swr";
 import { useToast } from "@/components/ui/Toast";
 
 type Group = {
@@ -23,12 +24,8 @@ type Group = {
   pendingCount: number;
 };
 
-type DebtItem = {
-  fromUser: string;
-  toUser: string;
-  amountToman: number;
-  fromUserProfile: { full_name: string; avatar_color: string | null } | null;
-  toUserProfile: { full_name: string; avatar_color: string | null } | null;
+type MyBalances = {
+  groups: Record<string, { owed: number; owe: number }>;
 };
 
 type RecentExpense = {
@@ -53,14 +50,25 @@ export function DashboardContent({
   userId: string;
   userName: string;
 }) {
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [recentExpenses, setRecentExpenses] = useState<RecentExpense[]>([]);
-  const [netBalance, setNetBalance] = useState(0);
-  const [totalOwed, setTotalOwed] = useState(0);
-  const [totalOwe, setTotalOwe] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const { toast } = useToast();
+
+  const groupsQuery = useSWR<Group[]>("/api/groups");
+  const recentQuery = useSWR<RecentExpense[]>("/api/expenses?limit=5");
+  const balancesQuery = useSWR<MyBalances>("/api/balances");
+
+  const groups = groupsQuery.data ?? [];
+  const recentExpenses = recentQuery.data ?? [];
+  // Only show skeletons when there is nothing cached yet.
+  const loading = groupsQuery.isLoading || recentQuery.isLoading;
+
+  let totalOwed = 0;
+  let totalOwe = 0;
+  for (const g of Object.values(balancesQuery.data?.groups ?? {})) {
+    totalOwed += g.owed;
+    totalOwe += g.owe;
+  }
+  const netBalance = totalOwed - totalOwe;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -73,58 +81,10 @@ export function DashboardContent({
   }, []);
 
   const loadData = useCallback(async () => {
-    try {
-      const [groupsData, recentData] = await Promise.all([
-        fetchJSON<Group[]>("/api/groups"),
-        fetchJSON<RecentExpense[]>("/api/expenses?limit=5"),
-      ]);
+    await revalidateAll();
+  }, []);
 
-      if (Array.isArray(groupsData)) {
-        setGroups(groupsData);
-      }
-
-      if (Array.isArray(recentData)) {
-        setRecentExpenses(recentData);
-      }
-
-      if (Array.isArray(groupsData) && groupsData.length > 0) {
-        const balResults = await Promise.all(
-          groupsData.map(async (g: Group) => {
-            return (
-              (await fetchJSON<{ debts: DebtItem[] }>(
-                `/api/groups/${g.id}/balances`,
-              )) ?? { debts: [] as DebtItem[] }
-            );
-          }),
-        );
-
-        let owed = 0;
-        let owe = 0;
-        for (const balData of balResults) {
-          if (!balData.debts) continue;
-          for (const d of balData.debts as DebtItem[]) {
-            if (d.toUser === userId) owed += d.amountToman;
-            if (d.fromUser === userId) owe += d.amountToman;
-          }
-        }
-        setTotalOwed(owed);
-        setTotalOwe(owe);
-        setNetBalance(owed - owe);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  const handleRefresh = useCallback(async () => {
-    await loadData();
-  }, [loadData]);
+  const handleRefresh = loadData;
 
   const balanceLabel =
     netBalance > 0

@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuthUser } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 
 // DELETE /api/friends/[id] — id is a profile id, or a pending_members id
@@ -10,9 +10,7 @@ export async function DELETE(
   try {
     const { id: friendId } = await params;
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const user = await getAuthUser(supabase);
     if (!user)
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
