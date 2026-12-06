@@ -1,4 +1,5 @@
 import { createClient, getAuthUser } from "@/lib/supabase/server";
+import { isUuid } from "@/lib/validate";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
@@ -10,6 +11,17 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { groupId, fromUser, toUser, amountToman } = body;
+
+    if (
+      !isUuid(fromUser) ||
+      !isUuid(toUser) ||
+      (groupId != null && !isUuid(groupId))
+    ) {
+      return NextResponse.json(
+        { error: "fromUser, toUser and groupId must be valid ids" },
+        { status: 400 },
+      );
+    }
 
     if (fromUser === toUser) {
       return NextResponse.json(
@@ -48,8 +60,16 @@ export async function POST(request: Request) {
       .select()
       .single();
 
-    if (error)
+    if (error) {
+      // RLS (migration 011) rejects a counterparty outside the group, or
+      // someone you are not connected to for a personal settlement.
+      if (error.code === "42501")
+        return NextResponse.json(
+          { error: "You can only settle with someone in this group" },
+          { status: 403 },
+        );
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
 
     return NextResponse.json(settlement, { status: 201 });
   } catch (err) {

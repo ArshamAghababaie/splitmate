@@ -1,4 +1,5 @@
 import { createClient, getAuthUser } from "@/lib/supabase/server";
+import { isUuid } from "@/lib/validate";
 import { NextResponse } from "next/server";
 
 export async function GET(
@@ -11,6 +12,11 @@ export async function GET(
     const user = await getAuthUser(supabase);
     if (!user)
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    // userId goes into a PostgREST filter string below: only allow a UUID.
+    if (!isUuid(userId)) {
+      return NextResponse.json({ error: "Invalid user id" }, { status: 400 });
+    }
 
     if (userId === user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
