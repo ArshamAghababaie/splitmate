@@ -18,6 +18,7 @@ import {
   Copy,
   Check,
   UserX,
+  Link2,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
@@ -46,6 +47,7 @@ import useSWR from "swr";
 import { revalidateAll } from "@/lib/swr";
 import { useCurrentUser } from "@/components/providers/AppProviders";
 import { fetchJSON } from "@/lib/api";
+import { copyTextAsync } from "@/lib/clipboard";
 import { useToast } from "@/components/ui/Toast";
 import type { FriendProfile } from "@/types";
 
@@ -187,6 +189,7 @@ export default function GroupDetailPage() {
   const [addingFriendId, setAddingFriendId] = useState<string | null>(null);
 
   // Remove member state
+  const [copyingInviteId, setCopyingInviteId] = useState<string | null>(null);
   const [memberActionTarget, setMemberActionTarget] = useState<Member | null>(
     null,
   );
@@ -395,6 +398,31 @@ export default function GroupDetailPage() {
   };
 
   // Remove member — routes to the balance-check flow for active members,
+  // Called straight from the click so iOS keeps the user gesture.
+  const handleCopyPendingInvite = (member: Member) => {
+    setCopyingInviteId(member.id);
+    copyTextAsync(async () => {
+      const res = await fetch(
+        `/api/groups/${id}/pending-members/${member.id}/invite`,
+        { method: "POST" },
+      );
+      const data = await res.json();
+      if (!res.ok || !data.inviteText) {
+        throw new Error(data.error || "Failed to get invite");
+      }
+      return data.inviteText as string;
+    })
+      .then(() => {
+        hapticSuccess();
+        toast.success("Invite copied");
+      })
+      .catch(() => {
+        hapticError();
+        toast.error("Could not copy invite");
+      })
+      .finally(() => setCopyingInviteId(null));
+  };
+
   // or straight to a simple confirmation for pending (no expenses) members
   const handleRemoveMemberAction = (member: Member) => {
     if (member.isPending) {
@@ -1133,6 +1161,18 @@ export default function GroupDetailPage() {
                         <span className="text-xs font-semibold text-ink/50 bg-ink/8 px-2 py-0.5 rounded border border-ink/20">
                           Pending
                         </span>
+                        <button
+                          onClick={() => handleCopyPendingInvite(m)}
+                          disabled={copyingInviteId === m.id}
+                          aria-label="Copy invite link"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border-2 border-ink hover:bg-surface-alt transition-colors duration-150 disabled:opacity-50"
+                        >
+                          {copyingInviteId === m.id ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Link2 size={14} />
+                          )}
+                        </button>
                         {isCreator && (
                           <button
                             onClick={() => setMemberActionTarget(m)}

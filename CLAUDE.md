@@ -49,7 +49,8 @@ A mobile-first expense-splitting and simple debt-tracking web app for a small pr
 - `GET  /api/groups` — list groups the current user belongs to (with member count)
 - `POST /api/groups` — create a group (body: `{ name }`)
 - `GET  /api/groups/[id]` — group details + members with profiles
-- `POST /api/groups/[id]/members` — add a member by email (body: `{ email }`)
+- `POST /api/groups/[id]/members` — add a member by email (body: `{ email }`); also makes them the caller's friend (pending friend if not signed up)
+- `POST /api/groups/[id]/pending-members/[pendingId]/invite` — fresh/reused group invite text for a pending member (any group member)
 - `GET  /api/groups/[id]/expenses` — list group expenses with splits, category, payer
 - `GET  /api/groups/[id]/balances` — calculated balances and simplified debts for a group
 - `POST /api/expenses` — create expense with splits atomically (body: `{ groupId, paidBy, categoryId, amountToman, description, expenseDate, splits }`)
@@ -133,7 +134,7 @@ A trigger on `auth.users` INSERT (`handle_new_user`) auto-creates the `profiles`
 
 `POST /api/groups/[id]/members` returns one of:
 - `{ status: 'added', member }` (201) — email already registered; added directly
-- `{ status: 'pending', pendingMember, inviteToken, inviteUrl, inviteText }` (200) — email unknown; pending member created and invite text generated
+- `{ status: 'pending', pendingMember, inviteUrl, inviteText }` (200) — email unknown; pending member created and invite text generated
 
 Invite URL pattern: `/invite/[token]` — public page, no auth required. **No email is sent**; the inviter copies and shares the text manually.
 
