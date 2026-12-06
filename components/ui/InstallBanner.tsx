@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Download, X, Share, MoreVertical } from "lucide-react";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -11,61 +11,76 @@ interface BeforeInstallPromptEvent extends Event {
 const STORAGE_KEY = "splitmate_install_dismissed";
 const DISMISS_EXPIRY_DAYS = 30;
 
+type Platform = "ios" | "android";
+
+/**
+ * Which install hint to offer, or null when none should show: already
+ * installed (standalone), or dismissed within the last DISMISS_EXPIRY_DAYS.
+ */
+function detectPlatform(): Platform | null {
+  const dismissed = localStorage.getItem(STORAGE_KEY);
+  if (dismissed) {
+    const dismissedAt = parseInt(dismissed, 10);
+    const daysSince = (Date.now() - dismissedAt) / (1000 * 60 * 60 * 24);
+    if (daysSince < DISMISS_EXPIRY_DAYS) return null;
+  }
+
+  if (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    ("standalone" in window.navigator &&
+      (window.navigator as unknown as { standalone: boolean }).standalone)
+  ) {
+    return null;
+  }
+
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) ? "ios" : "android";
+}
+
+const noopSubscribe = () => () => {};
+
 export function InstallBanner() {
+  // Read on the client only; the server (and hydration) render shows nothing.
+  const platform = useSyncExternalStore(
+    noopSubscribe,
+    detectPlatform,
+    () => null,
+  );
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [platform, setPlatform] = useState<"ios" | "android" | null>(null);
   const [androidMode, setAndroidMode] = useState<"prompt" | "manual">("manual");
-  const [visible, setVisible] = useState(false);
+  // Android waits up to 3s for the browser's install prompt before showing
+  // the manual hint; iOS shows its hint straight away.
+  const [androidReady, setAndroidReady] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const promptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const dismissed = localStorage.getItem(STORAGE_KEY);
-    if (dismissed) {
-      const dismissedAt = parseInt(dismissed, 10);
-      const daysSince = (Date.now() - dismissedAt) / (1000 * 60 * 60 * 24);
-      if (daysSince < DISMISS_EXPIRY_DAYS) return;
-    }
-
-    if (
-      window.matchMedia("(display-mode: standalone)").matches ||
-      ("standalone" in window.navigator &&
-        (window.navigator as unknown as { standalone: boolean }).standalone)
-    ) {
-      return;
-    }
-
-    const ua = navigator.userAgent;
-    const isIOS = /iPhone|iPad|iPod/i.test(ua);
-
-    if (isIOS) {
-      setPlatform("ios");
-      setVisible(true);
-      return;
-    }
-
-    setPlatform("android");
+    if (platform !== "android") return;
 
     const handler = (e: Event) => {
       e.preventDefault();
       if (promptTimer.current) clearTimeout(promptTimer.current);
       setDeferredPrompt(e as BeforeInstallPromptEvent);
       setAndroidMode("prompt");
-      setVisible(true);
+      setAndroidReady(true);
     };
 
     window.addEventListener("beforeinstallprompt", handler);
 
     promptTimer.current = setTimeout(() => {
       setAndroidMode("manual");
-      setVisible(true);
+      setAndroidReady(true);
     }, 3000);
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handler);
       if (promptTimer.current) clearTimeout(promptTimer.current);
     };
-  }, []);
+  }, [platform]);
+
+  const visible =
+    !dismissed &&
+    (platform === "ios" || (platform === "android" && androidReady));
 
   const handleInstall = async () => {
     if (!deferredPrompt) return;
@@ -76,7 +91,7 @@ export function InstallBanner() {
   };
 
   const dismiss = () => {
-    setVisible(false);
+    setDismissed(true);
     localStorage.setItem(STORAGE_KEY, Date.now().toString());
   };
 

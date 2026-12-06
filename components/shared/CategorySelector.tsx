@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ChevronDown, ChevronLeft } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
 import { getCategoryIcon } from "@/lib/category-icons";
@@ -23,9 +23,8 @@ export function CategorySelector({
 }: CategorySelectorProps) {
   const [expandedGroupId, setExpandedGroupId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) setExpandedGroupId(null);
-  }, [open]);
+  // Collapse everything once the sheet closes (state adjusted during render).
+  if (!open && expandedGroupId !== null) setExpandedGroupId(null);
 
   return (
     <Drawer open={open} onClose={onClose}>

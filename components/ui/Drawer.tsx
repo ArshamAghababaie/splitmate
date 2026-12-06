@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 type DrawerProps = {
@@ -10,19 +15,28 @@ type DrawerProps = {
   children: ReactNode;
 };
 
-export function Drawer({ open, onClose, title, children }: DrawerProps) {
-  const [mounted, setMounted] = useState(false);
-  const [visible, setVisible] = useState(false);
-  const [isBrowser, setIsBrowser] = useState(false);
+const noopSubscribe = () => () => {};
 
-  useEffect(() => {
-    setIsBrowser(true);
-  }, []);
+export function Drawer({ open, onClose, title, children }: DrawerProps) {
+  // `mounted` keeps the sheet in the DOM until its slide-out finishes;
+  // `visible` drives the slide/fade classes.
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(false);
+  // The portal needs document.body, so render nothing on the server.
+  const isBrowser = useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
+
+  // Adjust state while rendering (not in an effect) when `open` changes.
+  if (open && !mounted) setMounted(true);
+  if (!open && visible) setVisible(false);
 
   useEffect(() => {
     if (open) {
-      setMounted(true);
       document.body.style.overflow = "hidden";
+      // Two frames so the off-screen position paints before sliding in.
       let raf2 = 0;
       const raf1 = requestAnimationFrame(() => {
         raf2 = requestAnimationFrame(() => setVisible(true));
@@ -32,7 +46,6 @@ export function Drawer({ open, onClose, title, children }: DrawerProps) {
         cancelAnimationFrame(raf2);
       };
     } else {
-      setVisible(false);
       document.body.style.overflow = "";
     }
   }, [open]);

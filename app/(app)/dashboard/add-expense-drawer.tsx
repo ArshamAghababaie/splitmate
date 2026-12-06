@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useState } from "react";
 import useSWR from "swr";
 import { Loader2, ChevronLeft, ChevronRight, Check } from "lucide-react";
 import { hapticSuccess, hapticError, hapticLight } from "@/lib/haptics";
@@ -104,9 +104,14 @@ export function AddExpenseDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  // Follow a new prefilled group (state adjusted during render, not in an
+  // effect).
+  const [prevPrefilledGroupId, setPrevPrefilledGroupId] =
+    useState(prefilledGroupId);
+  if (prefilledGroupId !== prevPrefilledGroupId) {
+    setPrevPrefilledGroupId(prefilledGroupId);
     if (prefilledGroupId) setGroupId(prefilledGroupId);
-  }, [prefilledGroupId]);
+  }
 
   // Categories are reference data: load once, then reuse the cached copy.
   const { data: categoryData } = useSWR<CategoryGroup[]>(
@@ -126,7 +131,7 @@ export function AddExpenseDrawer({
       ? groupData.members
       : EMPTY_MEMBERS;
 
-  const resetForm = useCallback(() => {
+  const resetForm = () => {
     setStep(1);
     setAmount("");
     setDescription("");
@@ -141,9 +146,17 @@ export function AddExpenseDrawer({
     setSplitModeFor(null);
     setError("");
     setSubmitting(false);
-  }, [prefilledGroupId, userId]);
+  };
 
-  useEffect(() => {
+  // Reset the form when the drawer closes and fill it from `editData` when it
+  // opens for an edit. Runs during render when either input changes; the
+  // initial "previous" values are closed/no-edit so a drawer that mounts
+  // already open with editData still gets filled.
+  const [prevOpen, setPrevOpen] = useState(false);
+  const [prevEditData, setPrevEditData] = useState<EditData | undefined>();
+  if (open !== prevOpen || editData !== prevEditData) {
+    setPrevOpen(open);
+    setPrevEditData(editData);
     if (!open) {
       resetForm();
     } else if (editData) {
@@ -161,7 +174,7 @@ export function AddExpenseDrawer({
       }
       setCustomSplits(custom);
     }
-  }, [open, resetForm, editData]);
+  }
 
   if (
     open &&
