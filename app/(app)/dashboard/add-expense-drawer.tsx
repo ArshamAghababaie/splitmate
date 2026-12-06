@@ -2,8 +2,8 @@
 
 import { useEffect, useState, useCallback } from "react";
 import useSWR from "swr";
-import { Loader2, ChevronLeft, ChevronRight } from "lucide-react";
-import { hapticSuccess, hapticError } from "@/lib/haptics";
+import { Loader2, ChevronLeft, ChevronRight, Check } from "lucide-react";
+import { hapticSuccess, hapticError, hapticLight } from "@/lib/haptics";
 import { Drawer } from "@/components/ui/Drawer";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -85,6 +85,8 @@ export function AddExpenseDrawer({
   const [percentageSplits, setPercentageSplits] = useState<
     Record<string, string>
   >({});
+  // Equal split only: members left out of this expense (everyone is in by default).
+  const [excludedIds, setExcludedIds] = useState<Set<string>>(() => new Set());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -121,6 +123,7 @@ export function AddExpenseDrawer({
     setSplitType("equal");
     setCustomSplits({});
     setPercentageSplits({});
+    setExcludedIds(new Set());
     setError("");
     setSubmitting(false);
   }, [prefilledGroupId, userId]);
@@ -177,9 +180,12 @@ export function AddExpenseDrawer({
     if (splitMembers.length === 0) return [];
 
     if (splitType === "equal") {
-      const base = Math.floor(amountNum / splitMembers.length);
-      const remainder = amountNum % splitMembers.length;
-      return splitMembers.map((m, i) => ({
+      // Only the people still ticked share the cost; the rest get no split.
+      const sharing = splitMembers.filter((m) => !excludedIds.has(m.id));
+      if (sharing.length === 0) return [];
+      const base = Math.floor(amountNum / sharing.length);
+      const remainder = amountNum % sharing.length;
+      return sharing.map((m, i) => ({
         userId: m.isPending ? null : m.id,
         pendingMemberId: m.isPending ? m.id : null,
         amountOwed: base + (i < remainder ? 1 : 0),
@@ -204,6 +210,18 @@ export function AddExpenseDrawer({
       };
     });
   };
+
+  const toggleExcluded = (id: string) => {
+    hapticLight();
+    setExcludedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const sharingCount = splitMembers.filter((m) => !excludedIds.has(m.id)).length;
+  const equalToggleable = splitType === "equal" && splitMembers.length > 1;
 
   const splitsTotal = computedSplits().reduce((s, x) => s + x.amountOwed, 0);
   const splitValid = splitsTotal === amountNum && amountNum > 0;
@@ -506,11 +524,42 @@ export function AddExpenseDrawer({
                 const mySplit = splits.find((s) =>
                   m.isPending ? s.pendingMemberId === m.id : s.userId === m.id,
                 );
+                const included = !excludedIds.has(m.id);
                 return (
                   <div
                     key={m.id}
-                    className="flex items-center gap-3 rounded-lg border-2 border-ink/20 bg-surface p-3"
+                    {...(equalToggleable && {
+                      role: "checkbox",
+                      "aria-checked": included,
+                      tabIndex: 0,
+                      onClick: () => toggleExcluded(m.id),
+                      onKeyDown: (e: React.KeyboardEvent) => {
+                        if (e.key === " " || e.key === "Enter") {
+                          e.preventDefault();
+                          toggleExcluded(m.id);
+                        }
+                      },
+                    })}
+                    className={`flex items-center gap-3 rounded-lg border-2 bg-surface p-3 transition-all duration-150 ${
+                      equalToggleable
+                        ? `cursor-pointer select-none ${
+                            included
+                              ? "border-ink shadow-[2px_2px_0px_#0D0D0D]"
+                              : "border-ink/20 opacity-50"
+                          }`
+                        : "border-ink/20"
+                    }`}
                   >
+                    {equalToggleable && (
+                      <span
+                        aria-hidden
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 border-ink transition-colors duration-150 ${
+                          included ? "bg-primary" : "bg-surface"
+                        }`}
+                      >
+                        {included && <Check size={14} strokeWidth={3} />}
+                      </span>
+                    )}
                     {m.isPending ? (
                       <GhostAvatar size="sm" />
                     ) : (
@@ -535,8 +584,12 @@ export function AddExpenseDrawer({
                     </span>
 
                     {splitType === "equal" && (
-                      <span className="font-display text-sm font-bold">
-                        {formatAmount(mySplit?.amountOwed ?? 0)}
+                      <span
+                        className={`font-display text-sm font-bold ${
+                          included ? "" : "text-ink-muted"
+                        }`}
+                      >
+                        {included ? formatAmount(mySplit?.amountOwed ?? 0) : "—"}
                       </span>
                     )}
 
@@ -576,6 +629,18 @@ export function AddExpenseDrawer({
                 );
               })}
             </div>
+
+            {equalToggleable && (
+              <p
+                className={`text-xs font-medium text-center ${
+                  sharingCount > 0 ? "text-ink-muted" : "text-negative"
+                }`}
+              >
+                {sharingCount > 0
+                  ? `Split equally between ${sharingCount} of ${splitMembers.length} · tap a person to leave them out`
+                  : "Select at least one person"}
+              </p>
+            )}
 
             {splitType !== "equal" && (
               <p
