@@ -341,7 +341,7 @@ export default function GroupDetailPage() {
       const data = await fetchJSON<{ friends: FriendProfile[] }>(
         `/api/groups/${id}/friends-to-add`,
       );
-      setFriendsToAdd(data?.friends ?? []);
+      setFriendsToAdd(data.friends ?? []);
     } catch {
       toast.error("Failed to load friends");
     } finally {

@@ -42,12 +42,16 @@ export function DebtHistoryClock({
     if (next && rows === null && !loading) {
       setLoading(true);
       setError(false);
-      const data = await fetchJSON<{ settlements: SettlementRow[] }>(
-        `/api/settlements/between/${otherUserId}`,
-      );
-      if (data?.settlements) setRows(data.settlements);
-      else setError(true);
-      setLoading(false);
+      try {
+        const data = await fetchJSON<{ settlements: SettlementRow[] }>(
+          `/api/settlements/between/${otherUserId}`,
+        );
+        setRows(data.settlements ?? []);
+      } catch {
+        setError(true);
+      } finally {
+        setLoading(false);
+      }
     }
   };
 

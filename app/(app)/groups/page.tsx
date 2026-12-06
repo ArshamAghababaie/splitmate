@@ -17,6 +17,8 @@ import { Input } from "@/components/ui/Input";
 import { UserSearchInput } from "@/components/shared/UserSearchInput";
 import { fetchJSON } from "@/lib/api";
 import { revalidateAll } from "@/lib/swr";
+import { useToast } from "@/components/ui/Toast";
+import { hapticSuccess, hapticError } from "@/lib/haptics";
 import { getAvatarColor } from "@/lib/avatar-colors";
 import type { FriendProfile } from "@/types";
 
@@ -49,6 +51,7 @@ type SelectedUser = {
 };
 
 export default function GroupsPage() {
+  const { toast } = useToast();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
@@ -82,12 +85,17 @@ export default function GroupsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: newName.trim() }),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        hapticError();
+        toast.error("Failed to create group");
+        return;
+      }
       const group = await res.json();
       const groupId = group?.id ?? group;
 
+      let failed: string[] = [];
       if (selectedMembers.length > 0 && groupId) {
-        await Promise.all(
+        const results = await Promise.allSettled(
           selectedMembers.map((m) =>
             fetch(`/api/groups/${groupId}/members`, {
               method: "POST",
@@ -96,12 +104,28 @@ export default function GroupsPage() {
             }),
           ),
         );
+        failed = selectedMembers
+          .filter((_, i) => {
+            const r = results[i];
+            return r.status === "rejected" || !r.value.ok;
+          })
+          .map((m) => m.full_name || m.email);
+      }
+
+      if (failed.length > 0) {
+        hapticError();
+        toast.error(`Group created, but couldn't add: ${failed.join(", ")}`);
+      } else {
+        hapticSuccess();
       }
 
       setNewName("");
       setSelectedMembers([]);
       setDrawerOpen(false);
       await revalidateAll();
+    } catch {
+      hapticError();
+      toast.error("Failed to create group");
     } finally {
       setCreating(false);
     }
@@ -120,7 +144,9 @@ export default function GroupsPage() {
       const data = await fetchJSON<{ friends: FriendProfile[] }>(
         "/api/friends",
       );
-      setFriends(data?.friends ?? []);
+      setFriends(data.friends ?? []);
+    } catch {
+      toast.error("Failed to load friends");
     } finally {
       setFriendsLoading(false);
     }
